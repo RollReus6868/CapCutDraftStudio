@@ -787,13 +787,18 @@ def build_overlay_card(app, host, th, row: int):
     SliderField(card, th, "Cỡ chữ", app.vars["overlay_scale"],
                 from_=0.6, to=1.6, step=0.05, decimals=2, unit="× cỡ chuẩn",
                 hint="Mặc định 1.00").grid(row=3, column=1, sticky="ew", pady=(14, 0))
+    SliderField(card, th, "Chữ trích dẫn hiện trước giọng đọc", app.vars["overlay_quote_lead"],
+                from_=0.0, to=2.0, step=0.05, decimals=2, unit="giây",
+                hint="Mặc định 0.75 — mỗi chữ trong khung trích dẫn hiện sớm hơn tiếng đọc "
+                     "để người xem kịp đọc (0.5–1 giây là vừa)").grid(
+        row=4, column=0, sticky="ew", padx=(0, 16), pady=(14, 0))
     btns = ttk.Frame(card, style="Surface.TFrame")
-    btns.grid(row=4, column=0, columnspan=2, sticky="w", pady=(16, 0))
+    btns.grid(row=5, column=0, columnspan=2, sticky="w", pady=(16, 0))
     ttk.Button(btns, text="Tạo file mẫu", style="Secondary.TButton",
                command=lambda: _overlay_template(app)).pack(side="left", padx=(0, 8))
     ttk.Button(btns, text="Xem thử đồ họa", style="Secondary.TButton",
                command=lambda: _overlay_preview(app)).pack(side="left")
-    build_remotion_block(app, card, row=5)
+    build_remotion_block(app, card, row=6)
 
 
 def build_remotion_block(app, card, row: int):

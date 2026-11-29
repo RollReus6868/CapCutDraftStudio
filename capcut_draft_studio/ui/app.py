@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.7.3"
+APP_VERSION = "0.7.4"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -178,6 +178,8 @@ STR_DEFAULTS = {
     # --- 0.6.0: đồ họa chữ ---
     "overlay_file": "", "overlay_accent": "#C9A45C", "overlay_stamp": "#B3261E",
     "overlay_box_alpha": 0.8, "overlay_scale": 1.0,
+    # --- 0.7.4 ---
+    "overlay_quote_lead": 0.75,
 }
 
 #: Ô tích ở thẻ "Chức năng" của trang Tổng quan
@@ -740,7 +742,9 @@ class App:
                   overlay_typewriter=bool(d.get("overlay_typewriter", True)),
                   overlay_sync=bool(d.get("overlay_sync", True)),
                   enable_remotion=bool(d.get("enable_remotion", False)),
-                  overlay_avoid_overlap=bool(d.get("overlay_avoid_overlap", True)))
+                  overlay_avoid_overlap=bool(d.get("overlay_avoid_overlap", True)),
+                  overlay_quote_lead=min(2.0, max(0.0, self._num(d, "overlay_quote_lead",
+                                                                 float, 0.75))))
 
         return Settings(ip, ch, name, cap, SFX_LIBRARY, SUB_STYLES,
                         opt("logo_path"), opt("claim_path"), opt("bgm_dir"),

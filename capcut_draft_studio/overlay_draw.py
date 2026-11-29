@@ -42,6 +42,9 @@ class OverlayStyle:
     box_alpha: float = 0.80
     scale: float = 1.0
     typewriter: bool = True
+    #: 0.7.4: chữ trích dẫn (QUOTE) hiện trước lúc giọng đọc nói tới bao nhiêu giây
+    #: (không vào key(): chỉ đổi giờ, không đổi hình)
+    quote_lead: float = 0.75
     #: phụ đề đang bật → nâng nhãn dưới / thẻ chương lên để không đè phụ đề
     subs_on: bool = False
 
@@ -52,6 +55,7 @@ class OverlayStyle:
                    box_alpha=max(0.0, min(1.0, float(getattr(s, "overlay_box_alpha", 0.8)))),
                    scale=max(0.5, min(2.0, float(getattr(s, "overlay_scale", 1.0) or 1.0))),
                    typewriter=bool(getattr(s, "overlay_typewriter", True)),
+                   quote_lead=max(0.0, min(2.0, float(getattr(s, "overlay_quote_lead", 0.75)))),
                    subs_on=bool(getattr(s, "enable_subtitles", False)
                                 and str(getattr(s, "subtitle_source", "off")) != "off"))
 

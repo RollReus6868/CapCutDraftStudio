@@ -163,7 +163,8 @@ def test_quote_typed_with_voice_box_first_then_ref():
     quote = "They shall not be able to behold the face of the holy"
     words = {1: _words("and it says " + quote + " and that is all", step=0.4)}
     items, _ = ov.parse_overlay_rows([["1", "QUOTE", quote, "1 Enoch 38:4"]])
-    pls = ov.schedule(items, plan, ov.OverlayStyle(), lambda m: None, words=words)
+    pls = ov.schedule(items, plan, ov.OverlayStyle(quote_lead=ov.TYPE_LEAD), lambda m: None,
+                      words=words)  # 0.7.4: giữ độ sớm cũ
     parts = {p.frame.part for p in pls}
     assert parts == {"box", "text", "ref"}
     box = next(p for p in pls if p.frame.part == "box")

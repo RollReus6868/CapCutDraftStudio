@@ -133,6 +133,17 @@ def _resolve_transition(cc,name: str):
         except Exception:return None
 
 OVERLAY_LAYER=5   # relative_index track chữ đầu tiên (trên claim 2, logo 3, QR 4)
+#: 0.7.4: mỗi lớp đồ họa chiếm một dải relative_index riêng (lớp trước → lớp sau), track
+#: thứ 2, 3… của một lớp nằm TRONG dải đó. Trước đây track 2 của lớp 'main' (hộp nền)
+#: nhảy lên trên lớp 'text' → hộp đồ họa thứ hai che mờ chữ của chính nó.
+OVERLAY_TRACK_STRIDE=50
+
+
+def overlay_index(layer: str, idx: int) -> int:
+    """relative_index của track đồ họa chữ: lớp quyết định trước, số track sau —
+    mọi track 'text' luôn nằm trên mọi track 'main' (CapCut vẽ index cao lên trên)."""
+    return (OVERLAY_LAYER+overlays.LAYERS.index(layer)*OVERLAY_TRACK_STRIDE
+            +min(max(0,idx),OVERLAY_TRACK_STRIDE-1))
 BGM_LAYER=1   # relative_index của các track nhạc nền (xem chú thích ở build())
 
 def resolve_music_roles(s: Settings, files: list[Path], rng=None):
@@ -265,8 +276,7 @@ def add_overlays(script, cc, pls, tmap, log: LogFn=print, size: tuple[int,int]=(
         name=f"chu_{layer}"+(f"_{idx+1}" if idx else "")
         if name not in used:
             script.add_track(cc.TrackType.video,name,
-                             relative_index=OVERLAY_LAYER+overlays.LAYERS.index(layer)
-                             +len(overlays.LAYERS)*idx)
+                             relative_index=overlay_index(layer,idx))
             used[name]=[]
         return name
 

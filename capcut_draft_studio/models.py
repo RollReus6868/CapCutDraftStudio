@@ -144,6 +144,8 @@ class Settings:
     enable_remotion: bool = False
     #: 0.7.3: hai đồ họa chồng vùng hình + thời gian → đồ họa trước tắt khi đồ họa sau hiện
     overlay_avoid_overlap: bool = True
+    #: 0.7.4: chữ trích dẫn hiện trước giọng đọc (giây) để người xem kịp đọc
+    overlay_quote_lead: float = 0.75
 
     def intro_file(self) -> Path | None:
         p = self.intro_path

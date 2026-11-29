@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.7.3
+# CapCut Draft Studio 0.7.4
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,18 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.7.4
+
+- **Chữ không còn bị hộp nền che mờ trong draft CapCut.** Khi hai đồ họa hiện cùng lúc
+  (vd. mốc nơi chốn "NEBO" cùng tiêu đề, hoặc số "120" cùng khung trích dẫn), hộp nền của
+  đồ họa thứ hai được đặt sang track thứ hai và nằm TRÊN track chữ — chữ bị phủ một lớp nền
+  tối nên trông mờ. Nay mọi track chữ luôn nằm trên mọi track hộp nền (file mp4 xuất bằng
+  ffmpeg vốn không bị lỗi này). Cần **dựng lại draft** để áp dụng.
+- **Chữ trong khung trích dẫn hiện trước giọng đọc** để người xem kịp đọc: ô mới "Chữ trích
+  dẫn hiện trước giọng đọc" (Cài đặt → Phụ đề → Đồ họa chữ), mặc định 0,75 giây, chỉnh được
+  0–2 giây. Từng chữ vẫn chạy theo nhịp giọng đọc, chỉ sớm hơn đúng khoảng đó; hộp luôn hiện
+  xong trước chữ đầu tiên và không hiện trước đầu cảnh. Thẻ ghi chú (NOTE) giữ như cũ.
 
 ## Mới ở 0.7.3
 

@@ -113,7 +113,8 @@ def test_quote_reveals_word_by_word_with_voice():
     quote = "They shall not be able to behold the face of the holy"
     words = {1: _words("And it says " + quote + " that is all", step=0.4)}
     items, _ = ov.parse_overlay_rows([["1", "QUOTE", quote, "1 Enoch 38:4"]])
-    pls = ov.schedule(items, plan, ov.OverlayStyle(), lambda m: None, words=words)
+    pls = ov.schedule(items, plan, ov.OverlayStyle(quote_lead=ov.TYPE_LEAD), lambda m: None,
+                      words=words)  # 0.7.4: giữ độ sớm cũ
     first_word = plan[0].start + 3 * 0.4          # "they" là từ thứ 4
     box = next(p for p in pls if p.frame.part == "box")
     text = sorted([p for p in pls if p.frame.part == "text"], key=lambda p: p.start)

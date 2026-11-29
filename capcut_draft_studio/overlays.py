@@ -496,7 +496,7 @@ def _vis(kind: str) -> float:
 
 
 def char_times(text: str, tok_times: list[float] | None, start: float, cps: float,
-               avail: float) -> list[float]:
+               avail: float, lead: float = TYPE_LEAD) -> list[float]:
     """Lúc ký tự thứ 1..n hiện. Có `tok_times` (lúc đọc tới từng từ) thì mỗi từ gõ
     trong khoảng từ lúc nó được đọc tới lúc từ sau được đọc (tối đa 0,1 s/ký tự);
     không có thì gõ đều `cps` ký tự/giây, co lại cho vừa `avail` giây."""
@@ -509,9 +509,9 @@ def char_times(text: str, tok_times: list[float] | None, start: float, cps: floa
     toks = text.split(" ")
     out: list[float] = []
     for i, tok in enumerate(toks):
-        t0 = tok_times[min(i, len(tok_times) - 1)] - TYPE_LEAD
+        t0 = tok_times[min(i, len(tok_times) - 1)] - lead
         if i + 1 < len(toks):
-            nxt = tok_times[min(i + 1, len(tok_times) - 1)] - TYPE_LEAD
+            nxt = tok_times[min(i + 1, len(tok_times) - 1)] - lead
         else:
             nxt = t0 + len(tok) / cps
         span = max(0.0, min(nxt - t0, len(tok) * 0.10))
@@ -520,7 +520,7 @@ def char_times(text: str, tok_times: list[float] | None, start: float, cps: floa
             out.append(t0 + span * j / L)
         if i + 1 < len(toks):
             out.append(nxt)                 # dấu cách hiện cùng chữ đầu của từ sau
-    prev = -1e9
+    prev = start          # 0.7.4: không gõ chữ trước khi hộp hiện xong
     for i, t in enumerate(out):
         prev = max(prev, t)
         out[i] = prev
@@ -648,7 +648,8 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
                     how = "Không thấy chữ này trong lời đọc → đầu cảnh"
         vis = _vis(it.kind)
         if ts is not None:
-            t0 = max(p.start, ts - vis - SHOW_BEFORE)
+            before = max(SHOW_BEFORE, st.quote_lead) if it.kind == "QUOTE" else SHOW_BEFORE
+            t0 = max(p.start, ts - vis - before)
         else:
             delay = it.start if it.start is not None else min(first_delay, p.slot_duration * 0.2)
             t0 = p.start + max(0.0, delay)
@@ -680,8 +681,9 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
         n = len(text)
         has_ref = it.kind in ("QUOTE", "NOTE") and bool(it.sub)
         if tok_times:
-            box = max(p.start, min(t0, tok_times[0] - TYPE_LEAD - m.din))
-            times = char_times(text, tok_times, box + m.din, TYPE_CPS, t1 - box)
+            lead = st.quote_lead if it.kind == "QUOTE" else TYPE_LEAD
+            box = max(p.start, min(t0, tok_times[0] - lead - m.din))
+            times = char_times(text, tok_times, box + m.din, TYPE_CPS, t1 - box, lead)
         else:
             box = t0
             start = t0 + min(m.din, (t1 - t0) * 0.25)

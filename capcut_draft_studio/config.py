@@ -41,6 +41,8 @@ DEFAULT_CHANNEL_KEYS = {
     "enable_remotion",
     # --- thêm từ 0.7.3 ---
     "overlay_avoid_overlap",
+    # --- thêm từ 0.7.4 ---
+    "overlay_quote_lead",
 }
 
 def load_json(path: Path, default):
