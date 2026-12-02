@@ -20,7 +20,9 @@ import hashlib
 import random
 import re
 import sys
-from dataclasses import dataclass
+import threading
+import unicodedata
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -47,6 +49,8 @@ class OverlayStyle:
     quote_lead: float = 0.75
     #: phụ đề đang bật → nâng nhãn dưới / thẻ chương lên để không đè phụ đề
     subs_on: bool = False
+    #: 0.8.0: bộ giao diện (PACKS) — font, màu chữ, hộp, viền, chuyển động
+    pack: str = "co-dien"
 
     @classmethod
     def from_settings(cls, s) -> "OverlayStyle":
@@ -57,7 +61,8 @@ class OverlayStyle:
                    typewriter=bool(getattr(s, "overlay_typewriter", True)),
                    quote_lead=max(0.0, min(2.0, float(getattr(s, "overlay_quote_lead", 0.75)))),
                    subs_on=bool(getattr(s, "enable_subtitles", False)
-                                and str(getattr(s, "subtitle_source", "off")) != "off"))
+                                and str(getattr(s, "subtitle_source", "off")) != "off"),
+                   pack=pack_name(getattr(s, "overlay_pack", "")) or "co-dien")
 
     @property
     def acc(self):
@@ -68,13 +73,19 @@ class OverlayStyle:
         return _hex(self.stamp, "#B3261E")
 
     def key(self) -> str:
-        return (f"{self.accent}|{self.stamp}|{self.box_alpha:.3f}|{self.scale:.3f}"
-                f"|{int(self.subs_on)}|v064")
+        k = (f"{self.accent}|{self.stamp}|{self.box_alpha:.3f}|{self.scale:.3f}"
+             f"|{int(self.subs_on)}|v064")
+        return k if self.pack == "co-dien" else f"{k}|pk={self.pack}|v080"
+
+    @property
+    def pk(self) -> "Pack":
+        return PACKS.get(self.pack, PACKS["co-dien"])
 
 
 WHITE = (246, 241, 232)
 CREAM = (226, 214, 190)
 PANEL = (14, 12, 10)
+_WHITE0, _CREAM0, _PANEL0 = WHITE, CREAM, PANEL
 INK = (48, 30, 16)
 PAPER = (231, 214, 176)
 
@@ -90,6 +101,128 @@ FONT_FILES = {
     "mono_bold": "CourierPrime-Bold.ttf",
     "hebrew": "NotoSerifHebrew.ttf",
 }
+
+
+# --------------------------------------------------------------------------- #
+# 0.8.0: bộ giao diện — mỗi video một bộ (ghi trong file đồ họa, sheet GIAO DIEN)
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class Pack:
+    """Bộ giao diện: đổi font theo vai trò, màu chữ, màu/độ đặc/bo góc/viền của hộp,
+    vạch màu nhấn của nhãn dưới và kiểu chuyển động từng loại. Vị trí giữ nguyên
+    (để luật tránh che nhau vẫn đúng)."""
+    name: str
+    title: str                       # tên tiếng Việt hiện trong app
+    hint: str                        # hợp với video kiểu gì
+    #: vai trò font → (file, hệ số cỡ[, cỡ tối thiểu]) — cỡ tối thiểu tính như cỡ trong
+    #: renderer (vd 30 = chữ từ cỡ 30·k trở lên mới đổi font; nhãn nhỏ giữ font dễ đọc)
+    roles: dict = field(default_factory=dict)
+    white: tuple = (246, 241, 232)
+    cream: tuple = (226, 214, 190)
+    panel: tuple = (14, 12, 10)
+    panel_mul: float = 1.0           # nhân độ đặc của hộp
+    round: float = 0.0               # bo góc: phần của nửa cạnh ngắn
+    outline: int = 0                 # viền màu nhấn quanh hộp (alpha 0–255)
+    tint: float = 0.0                # pha màu nhấn vào nền hộp (0–1)
+    bar: bool = True                 # vạch màu nhấn bên trái nhãn dưới / tên
+    motion: dict = field(default_factory=dict)  # loại → kiểu chuyển động
+
+
+PACKS: dict[str, Pack] = {
+    "co-dien": Pack("co-dien", "Cổ điển", "tài liệu Kinh Thánh chung (giao diện từ 0.6.4)"),
+    "dien-anh": Pack(
+        "dien-anh", "Điện ảnh", "kể chuyện kịch tính, nhân vật, cảm xúc",
+        roles={"serif_semibold": ("CormorantGaramond-SemiBold.ttf", 1.14),
+               "serif_italic": ("CormorantGaramond-SemiBoldItalic.ttf", 1.14),
+               "serif_italic_med": ("CormorantGaramond-SemiBoldItalic.ttf", 1.14),
+               "sans_bold": ("Cinzel-SemiBold.ttf", 0.94, 30),
+               "sans_black": ("Cinzel-ExtraBold.ttf", 0.92, 30),
+               "condensed": ("Cinzel-ExtraBold.ttf", 0.90, 30)},
+        white=(236, 238, 240), cream=(186, 190, 196), panel=(3, 3, 4),
+        panel_mul=1.12, bar=False,
+        motion={"CHAPTER": "settle", "LOWER": "fade", "NAME": "fade", "QUOTE": "settle",
+                "LIST": "fade", "STAT": "fade", "PLACE": "fade", "SOURCE": "fade",
+                "TERM": "fade", "NOTE": "settle", "SUBSCRIBE": "fade"}),
+    "bao-chi": Pack(
+        "bao-chi", "Báo chí", "điều tra, giải thích, nhiều nguồn và số liệu",
+        roles={"serif_semibold": ("PlayfairDisplay-Bold.ttf", 1.0),
+               "serif_italic": ("PlayfairDisplay-Italic.ttf", 0.96),
+               "serif_italic_med": ("PlayfairDisplay-Italic.ttf", 0.96),
+               "sans_med": ("Inter-Medium.ttf", 1.0),
+               "sans_bold": ("Inter-Bold.ttf", 1.0),
+               "sans_black": ("PlayfairDisplay-Black.ttf", 1.0),
+               "condensed": ("Inter-ExtraBold.ttf", 0.92)},
+        white=(248, 247, 244), cream=(210, 208, 202), panel=(12, 12, 14),
+        panel_mul=1.15,
+        motion={"CHAPTER": "slide_left", "LOWER": "rise", "NAME": "rise", "QUOTE": "rise",
+                "TITLE": "rise", "STAT": "pop", "LIST": "rise", "SOURCE": "slide_right",
+                "KEYWORD": "pop"}),
+    "hien-dai": Pack(
+        "hien-dai", "Hiện đại", "giải thích gọn, nhịp nhanh, khán giả trẻ",
+        roles={"serif_semibold": ("Inter-Bold.ttf", 0.92),
+               "serif_italic": ("Inter-MediumItalic.ttf", 0.88),
+               "serif_italic_med": ("Inter-MediumItalic.ttf", 0.88),
+               "sans_med": ("Inter-Medium.ttf", 1.0),
+               "sans_bold": ("Inter-Bold.ttf", 1.0),
+               "sans_black": ("Inter-ExtraBold.ttf", 0.96),
+               "condensed": ("Inter-ExtraBold.ttf", 0.92),
+               "mono": ("Inter-Medium.ttf", 0.92),
+               "mono_bold": ("Inter-Bold.ttf", 0.92)},
+        white=(250, 250, 250), cream=(198, 203, 210), panel=(18, 20, 24),
+        panel_mul=0.86, round=0.42, bar=False,
+        motion={"CHAPTER": "pop", "LOWER": "rise", "NAME": "rise", "QUOTE": "pop",
+                "TITLE": "pop", "STAT": "pop", "LIST": "rise", "PLACE": "rise",
+                "SOURCE": "rise", "TERM": "pop", "KEYWORD": "pop", "NOTE": "pop"}),
+    "ho-so": Pack(
+        "ho-so", "Hồ sơ", "bí ẩn, bản thảo, khảo cổ, 'sự thật bị giấu'",
+        roles={"serif_semibold": ("CourierPrime-Bold.ttf", 0.96),
+               "serif_italic": ("CourierPrime-Regular.ttf", 0.90),
+               "serif_italic_med": ("CourierPrime-Bold.ttf", 0.90),
+               "sans_med": ("CourierPrime-Regular.ttf", 0.96),
+               "sans_bold": ("BebasNeue-Regular.ttf", 1.22, 30),
+               "sans_black": ("BebasNeue-Regular.ttf", 1.30),
+               "condensed": ("BebasNeue-Regular.ttf", 1.22)},
+        white=(236, 230, 214), cream=(198, 188, 162), panel=(22, 20, 16),
+        panel_mul=1.0, outline=150,
+        motion={"CHAPTER": "drop", "LOWER": "slide_left", "NAME": "slide_left", "QUOTE": "drop",
+                "TITLE": "slam", "STAT": "slam", "LIST": "slide_left", "SOURCE": "slide_right",
+                "KEYWORD": "slam"}),
+    "su-thi": Pack(
+        "su-thi", "Sử thi", "vua chúa, chiến trận, tiên tri, quy mô lớn",
+        roles={"sans_bold": ("Cinzel-SemiBold.ttf", 0.94, 30),
+               "sans_black": ("Cinzel-ExtraBold.ttf", 0.90, 30),
+               "condensed": ("Cinzel-ExtraBold.ttf", 0.88, 30)},
+        white=(248, 238, 214), cream=(222, 202, 160), panel=(30, 18, 8),
+        panel_mul=0.95, outline=235, tint=0.30, bar=False,
+        motion={"CHAPTER": "drop", "LOWER": "rise", "NAME": "rise", "QUOTE": "settle",
+                "TITLE": "settle", "STAT": "drop", "LIST": "rise", "KEYWORD": "drop"}),
+}
+
+#: tên khác người dùng / skill có thể ghi
+PACK_ALIASES = {
+    "classic": "co-dien", "cổ điển": "co-dien", "co dien": "co-dien", "mac dinh": "co-dien",
+    "mặc định": "co-dien", "cinematic": "dien-anh", "điện ảnh": "dien-anh", "dien anh": "dien-anh",
+    "editorial": "bao-chi", "báo chí": "bao-chi", "bao chi": "bao-chi", "news": "bao-chi",
+    "modern": "hien-dai", "hiện đại": "hien-dai", "hien dai": "hien-dai", "minimal": "hien-dai",
+    "dossier": "ho-so", "hồ sơ": "ho-so", "ho so": "ho-so", "archive": "ho-so",
+    "epic": "su-thi", "sử thi": "su-thi", "su thi": "su-thi",
+}
+
+
+def pack_name(v) -> str:
+    """Tên chuẩn của bộ giao diện, "" nếu không nhận ra (hoặc 'theo file')."""
+    t = unicodedata.normalize("NFC", str(v or "")).strip().lower().replace("_", "-")
+    if t in PACKS:
+        return t
+    t2 = t.replace("-", " ")
+    return PACK_ALIASES.get(t, PACK_ALIASES.get(t2, ""))
+
+
+_LOCK = threading.RLock()
+_ROLES: dict = {}                 # bộ đang vẽ: vai trò → (file, hệ số)
+_PK: Pack = PACKS["co-dien"]
+_ACC: tuple = (201, 164, 92)
+_K: float = 1.0                   # hệ số cỡ của lần vẽ đang chạy
 
 
 def font_dirs() -> list[Path]:
@@ -113,8 +246,35 @@ def _font_path(role: str) -> str | None:
     return None
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=None)
+def _file_path(name: str) -> str | None:
+    for d in font_dirs():
+        p = d / name
+        if p.is_file():
+            return str(p)
+    return None
+
+
+@lru_cache(maxsize=1024)
+def _font_file(name: str, px: int):
+    from PIL import ImageFont
+    path = _file_path(name)
+    if path:
+        return ImageFont.truetype(path, max(6, int(round(px))))
+    return None
+
+
 def font(role: str, px: int):
+    m = _ROLES.get(role)
+    if m and (len(m) < 3 or px >= m[2] * _K - 0.5):
+        f = _font_file(m[0], px * m[1])
+        if f is not None:
+            return f
+    return _font_role(role, px)
+
+
+@lru_cache(maxsize=512)
+def _font_role(role: str, px: int):
     from PIL import ImageFont
     path = _font_path(role)
     px = max(6, int(round(px)))
@@ -130,7 +290,36 @@ def font(role: str, px: int):
 
 
 def fonts_ok() -> bool:
-    return all(_font_path(r) for r in FONT_FILES)
+    return all(_font_path(r) for r in FONT_FILES) and all(
+        _file_path(r[0]) for pk in PACKS.values() for r in pk.roles.values())
+
+
+@lru_cache(maxsize=None)
+def _notdef(name: str) -> bytes:
+    f = _font_file(name, 40)
+    return bytes(f.getmask("\uE000")) if f is not None else b""
+
+
+@lru_cache(maxsize=20000)
+def _has_glyph(name: str, ch: str) -> bool:
+    """Font có hình cho ký tự này không — ký tự thiếu được vẽ thành ô .notdef."""
+    f = _font_file(name, 40)
+    if f is None:
+        return False
+    return bytes(f.getmask(ch)) != _notdef(name)
+
+
+def pack_covers(pk: "Pack", text: str) -> bool:
+    """Mọi font của bộ có đủ chữ cho `text` (kể cả bản in hoa)? Thiếu (vd chữ Hy
+    Lạp với Cinzel) thì đồ họa đó vẽ bằng font của bộ Cổ điển."""
+    chars = {c for c in unicodedata.normalize("NFC", text + text.upper())
+             if not c.isspace() and c not in "*|" and not HEBREW.match(c)}
+    if not chars:
+        return True
+    try:
+        return all(_has_glyph(r[0], c) for r in set(pk.roles.values()) for c in chars)
+    except Exception:          # lỗi đọc font → không đổi font cho an toàn
+        return False
 
 
 # --------------------------------------------------------------------------- #
@@ -305,16 +494,32 @@ def draw_typed(d, lines: list[TypedLine], f, color, hi_color, hi: frozenset[int]
         d.rectangle([x + 3 * k, y + a * 0.12, x + 3 * k + max(2, 3.2 * k), y + a + de * 0.15], fill=caret)
 
 
-def _panel(img, box, alpha: float, radius: int = 0, fill=PANEL):
+def _panel(img, box, alpha: float, radius: int = 0, fill=None):
+    """Hộp nền. `fill` bỏ trống = hộp của bộ giao diện đang vẽ (màu, độ đặc, bo góc,
+    viền); có `fill` (vd lớp tối cả khung) thì vẽ đúng như cũ."""
     from PIL import Image, ImageDraw
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    a = int(round(255 * max(0.0, min(1.0, alpha))))
     box = [int(round(v)) for v in box]
+    outline = 0
+    if fill is None:
+        pk = _PK
+        fill = PANEL
+        alpha = alpha * pk.panel_mul
+        if pk.round:
+            radius = max(radius, int(pk.round * min(box[2] - box[0], box[3] - box[1]) / 2))
+        outline = pk.outline
+    a = int(round(255 * max(0.0, min(1.0, alpha))))
     if radius:
         d.rounded_rectangle(box, radius=radius, fill=fill + (a,))
     else:
         d.rectangle(box, fill=fill + (a,))
+    if outline:
+        lw = max(1, int(round(min(img.size) / 540)))
+        if radius:
+            d.rounded_rectangle(box, radius=radius, outline=_ACC + (outline,), width=lw)
+        else:
+            d.rectangle(box, outline=_ACC + (outline,), width=lw)
     img.alpha_composite(layer)
 
 
@@ -388,8 +593,32 @@ def render_frame(fr: Frame, w: int, h: int, st: OverlayStyle):
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     k = min(w, h) / 1080.0 * st.scale * BASE_SIZE
     fn = _RENDERERS[fr.item.kind]
-    fn(img, fr, k, st)
+    with _LOCK:
+        _activate(st, fr.item, k)
+        try:
+            fn(img, fr, k, st)
+        finally:
+            _activate(None, None)
     return img
+
+
+def _activate(st, item, k: float = 1.0) -> None:
+    """Đặt bộ giao diện cho lần vẽ này (font, màu chữ, hộp). None = về Cổ điển."""
+    global _ROLES, _PK, _ACC, _K, WHITE, CREAM, PANEL
+    _K = k
+    pk = st.pk if st is not None else PACKS["co-dien"]
+    _PK = pk
+    _ACC = st.acc if st is not None else (201, 164, 92)
+    if pk.name == "co-dien":
+        _ROLES = {}
+        WHITE, CREAM, PANEL = _WHITE0, _CREAM0, _PANEL0
+        return
+    text = " ".join(x for x in (getattr(item, "text", ""), getattr(item, "sub", ""),
+                                getattr(item, "label", "")) if x)
+    _ROLES = dict(pk.roles) if pack_covers(pk, text) else {}
+    WHITE, CREAM = pk.white, pk.cream
+    PANEL = tuple(int(round(p * (1 - pk.tint) + a * pk.tint * 0.35))
+                  for p, a in zip(pk.panel, _ACC)) if pk.tint else pk.panel
 
 
 def _want(fr: Frame, *parts: str) -> bool:
@@ -463,7 +692,8 @@ def _r_lower(img, fr, k, st, serif: bool = False):
     box = (x, bottom - bh, x + bar + tw + px * 2, bottom)
     _panel(img, box, st.box_alpha)
     d = ImageDraw.Draw(img)
-    d.rectangle([box[0], box[1], box[0] + bar, box[3]], fill=st.acc + (255,))
+    if _PK.bar:
+        d.rectangle([box[0], box[1], box[0] + bar, box[3]], fill=st.acc + (255,))
     y = box[1] + py - (4 * k if serif else 2 * k)
     for ln in lines:
         d.text((box[0] + bar + px, y), ln, font=fm, fill=WHITE + (255,))

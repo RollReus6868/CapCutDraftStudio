@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.7.4
+# CapCut Draft Studio 0.8.0
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,21 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.8.0
+
+- **Mỗi video một giao diện đồ họa chữ.** Sáu bộ giao diện: Cổ điển (như cũ), Điện ảnh,
+  Báo chí, Hiện đại, Hồ sơ, Sử thi — mỗi bộ đổi font, màu chữ, hộp nền (độ đặc, bo góc,
+  viền, ánh màu nhấn) và kiểu chuyển động của từng loại đồ họa. File đồ họa chọn bộ cho
+  video bằng sheet **GIAO DIEN** (`bo`, `mau_nhan`, `mau_dau`, `do_dam`), nên mỗi video
+  mang màu nhấn và giao diện riêng mà không phải chỉnh tay trong app.
+- **Cột `motion`** (tùy chọn) trong sheet OVERLAY đổi kiểu hiện của riêng một đồ họa
+  (fade, rise, slide_left, slide_right, drop, pop, settle, slam).
+- Ô mới **Bộ giao diện** (Cài đặt → Phụ đề → Đồ họa chữ): mặc định "Theo file đồ họa";
+  chọn một bộ thì bộ đó thắng file.
+- File không có sheet GIAO DIEN vẽ y hệt 0.7.4 (draft và mp4 không đổi). Chữ mà font của
+  bộ không có (vd chữ Hy Lạp với Cinzel) tự dùng font Cổ điển. Thêm font OFL: Cinzel,
+  Cormorant Garamond, Playfair Display, Bebas Neue, Inter.
 
 ## Mới ở 0.7.4
 

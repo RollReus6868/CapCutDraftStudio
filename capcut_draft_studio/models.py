@@ -146,6 +146,8 @@ class Settings:
     overlay_avoid_overlap: bool = True
     #: 0.7.4: chữ trích dẫn hiện trước giọng đọc (giây) để người xem kịp đọc
     overlay_quote_lead: float = 0.75
+    #: 0.8.0: bộ giao diện đồ họa chữ — "file" = theo sheet GIAO DIEN của file đồ họa
+    overlay_pack: str = "file"
 
     def intro_file(self) -> Path | None:
         p = self.intro_path

@@ -28,6 +28,7 @@ import csv
 import hashlib
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -126,6 +127,7 @@ class OverlayItem:
     start: float | None = None      # giây tính từ đầu cảnh
     dur: float | None = None        # giây hiện (để trống = hết cảnh / tới cảnh `until`)
     row: int = 0                    # số dòng trong file — để báo lỗi dễ tìm
+    motion: str = ""                # 0.8.0: kiểu chuyển động riêng của dòng này (trống = theo bộ)
 
 
 COLS = {
@@ -138,7 +140,31 @@ COLS = {
     "until": ("until", "den canh", "đến cảnh", "to"),
     "start": ("start", "bat dau", "bắt đầu", "delay"),
     "dur": ("dur", "duration", "giay", "giây", "thoi luong", "thời lượng"),
+    "motion": ("motion", "chuyen dong", "chuyển động", "hieu ung", "hiệu ứng", "anim"),
 }
+
+#: 0.8.0: kiểu chuyển động ghi được ở cột motion (tên chuẩn → tên khác)
+MOTION_NAMES = {
+    "fade": ("fade", "mo dan", "mờ dần", "hien dan", "hiện dần"),
+    "rise": ("rise", "troi len", "trồi lên", "len", "lên"),
+    "slide_left": ("slide_left", "slide left", "truot trai", "trượt trái", "tu trai", "từ trái"),
+    "slide_right": ("slide_right", "slide right", "truot phai", "trượt phải", "tu phai", "từ phải"),
+    "drop": ("drop", "roi xuong", "rơi xuống", "xuong", "xuống"),
+    "pop": ("pop", "bat ra", "bật ra", "phong to", "phóng to"),
+    "settle": ("settle", "lang", "lắng", "thu nho", "thu nhỏ"),
+    "slam": ("slam", "dap", "đập", "dong dau", "đóng dấu"),
+}
+
+
+def motion_name(v: str) -> str | None:
+    """Tên chuẩn của kiểu chuyển động; "" = để trống; None = không hiểu."""
+    t = unicodedata.normalize("NFC", (v or "").strip().lower())
+    if not t:
+        return ""
+    for name, names in MOTION_NAMES.items():
+        if t in names:
+            return name
+    return None
 OVERLAY_PATTERNS = ("overlay", "do-hoa", "do_hoa", "dohoa", "đồ họa", "đồ hoạ")
 OVERLAY_EXTS = (".xlsx", ".xlsm", ".csv", ".tsv")
 
@@ -251,10 +277,104 @@ def parse_overlay_rows(rows: list[list[str]]) -> tuple[list[OverlayItem], list[s
         except ValueError as e:
             errors.append(f"{where}: {e}")
             continue
+        mraw = get(row, "motion")
+        mname = motion_name(mraw)
+        if mname is None:
+            errors.append(f"{where}: chuyển động '{mraw}' không hiểu — dùng "
+                          + ", ".join(MOTION_NAMES) + " hoặc để trống")
+            continue
         items.append(OverlayItem(scene=int(m.group()), kind=kind, text=get(row, "text"),
                                  sub=get(row, "sub"), label=get(row, "label"),
-                                 until=until, start=start, dur=dur, row=r))
+                                 until=until, start=start, dur=dur, row=r, motion=mname))
     return items, errors
+
+
+STYLE_SHEETS = ("GIAO DIEN", "GIAO DIỆN", "GIAODIEN", "GIAO_DIEN", "STYLE", "THEME")
+#: khoá trong sheet GIAO DIEN → trường của OverlayStyle
+STYLE_KEYS = {
+    "pack": ("bo", "bộ", "bo giao dien", "bộ giao diện", "giao dien", "giao diện", "pack",
+             "style", "theme"),
+    "accent": ("mau_nhan", "mau nhan", "màu nhấn", "accent", "mau"),
+    "stamp": ("mau_dau", "mau dau", "màu dấu", "màu dấu mộc", "stamp"),
+    "box_alpha": ("do_dam", "do dam", "độ đậm", "độ đậm hộp", "box_alpha", "do dam hop"),
+}
+
+
+def load_overlay_style(path: Path) -> tuple[dict, list[str]]:
+    """Đọc sheet GIAO DIEN (khoá | giá trị) của file .xlsx → ({pack, accent, stamp,
+    box_alpha}, lỗi). File CSV hoặc không có sheet → ({}, [])."""
+    path = Path(path)
+    if path.suffix.lower() not in (".xlsx", ".xlsm"):
+        return {}, []
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(str(path), read_only=True, data_only=True)
+    except Exception as e:
+        return {}, [f"không đọc được file {path.name}: {e}"]
+    try:
+        ws = next((wb[n] for n in wb.sheetnames
+                   if unicodedata.normalize("NFC", n.strip().upper()) in STYLE_SHEETS), None)
+        if ws is None:
+            return {}, []
+        rows = [[_cell(v) for v in row[:2]] for row in ws.iter_rows(values_only=True)]
+    finally:
+        wb.close()
+    from .overlay_draw import PACKS, pack_name
+    out: dict = {}
+    errors: list[str] = []
+    for r, row in enumerate(rows, start=1):
+        if len(row) < 2 or not row[0]:
+            continue
+        key = unicodedata.normalize("NFC", row[0].strip().lower())
+        val = (row[1] or "").strip()
+        field_name = next((f for f, names in STYLE_KEYS.items() if key in names), None)
+        if field_name is None or not val:
+            continue                      # dòng tiêu đề / ghi chú / ô trống
+        where = f"sheet GIAO DIEN dòng {r}"
+        if field_name == "pack":
+            name = pack_name(val)
+            if not name:
+                errors.append(f"{where}: bộ giao diện '{val}' không có — dùng "
+                              + ", ".join(PACKS))
+                continue
+            out["pack"] = name
+        elif field_name in ("accent", "stamp"):
+            hx = val if val.startswith("#") else "#" + val
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", hx):
+                errors.append(f"{where}: màu '{val}' phải là mã hex 6 ký tự, vd #C9A45C")
+                continue
+            out[field_name] = hx.upper()
+        else:
+            try:
+                a = float(val.replace(",", "."))
+            except ValueError:
+                errors.append(f"{where}: độ đậm '{val}' phải là số 0–1")
+                continue
+            out["box_alpha"] = max(0.0, min(1.0, a))
+    return out, errors
+
+
+def style_for(s, path: Path | None = None, log: LogFn | None = None) -> OverlayStyle:
+    """Kiểu vẽ của project: cài đặt trong app, rồi sheet GIAO DIEN của file đồ họa
+    (khi ô "Bộ giao diện" để "Theo file đồ họa"). Bộ chọn tay trong app thắng file."""
+    st = OverlayStyle.from_settings(s)
+    if path is None:
+        path = overlay_file(s)
+    from .overlay_draw import pack_name
+    chosen = pack_name(getattr(s, "overlay_pack", ""))
+    if path is None:
+        return st
+    got, _ = load_overlay_style(path)
+    if not got:
+        return st
+    if chosen:                       # bộ chọn tay trong app: chỉ lấy màu từ file khi app để mặc định
+        got = {k: v for k, v in got.items() if k != "pack"}
+    for k, v in got.items():
+        setattr(st, k, v)
+    if log:
+        log(f"[BUILD] Đồ họa chữ: giao diện '{st.pk.title}' · màu nhấn {st.accent}"
+            + (" (theo sheet GIAO DIEN)" if "pack" in got else ""))
+    return st
 
 
 def load_overlays(path: Path) -> tuple[list[OverlayItem], list[str]]:
@@ -489,9 +609,20 @@ class TimingRow:
         return round(self.spoken - (self.shown + self.fade), 3)
 
 
-def _vis(kind: str) -> float:
+def motion_of(kind: str, st: OverlayStyle | None = None, it: OverlayItem | None = None) -> str:
+    """Kiểu chuyển động: cột motion của dòng > bộ giao diện > mặc định của loại."""
+    if it is not None and getattr(it, "motion", ""):
+        return it.motion
+    if st is not None:
+        got = st.pk.motion.get(kind)
+        if got:
+            return got
+    return MOTION_OF.get(kind, "fade")
+
+
+def _vis(kind: str, st: OverlayStyle | None = None, it: OverlayItem | None = None) -> float:
     """Từ lúc bắt đầu hiện tới lúc hiện rõ, theo kiểu chuyển động của loại."""
-    m = mo.get(MOTION_OF.get(kind, "fade"))
+    m = mo.get(motion_of(kind, st, it))
     return m.ain or m.din
 
 
@@ -646,7 +777,7 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
                     how = SOURCE_LABELS.get(src, "Ước lượng") + (f" ({engine})" if engine else "")
                 else:
                     how = "Không thấy chữ này trong lời đọc → đầu cảnh"
-        vis = _vis(it.kind)
+        vis = _vis(it.kind, st, it)
         if ts is not None:
             before = max(SHOW_BEFORE, st.quote_lead) if it.kind == "QUOTE" else SHOW_BEFORE
             t0 = max(p.start, ts - vis - before)
@@ -675,7 +806,7 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
     def typed(it: OverlayItem, t0: float, t1: float, tok_times):
         p = by_num[it.scene]
         base = TYPED[it.kind]
-        mname = MOTION_OF[it.kind]
+        mname = motion_of(it.kind, st, it)
         m = mo.get(mname)
         text = place_text_of(it)
         n = len(text)
@@ -722,7 +853,7 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
             continue
         t0, t1, _ts = win
         layer = LAYER_OF.get(it.kind, "main")
-        mname = MOTION_OF.get(it.kind, "fade")
+        mname = motion_of(it.kind, st, it)
         if it.kind in TYPED and (st.typewriter or it.kind == "PLACE"):
             tok_times = None
             body = place_text_of(it)
@@ -781,7 +912,7 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
         for ws, we in list_windows([t_first] + row_t, t_end, list_hold):
             if label:
                 out.append(_new(Frame(first, part="label", list_label=label), ws, we, "list",
-                                "slide_left", first.scene))
+                                motion_of("LIST", st, first), first.scene))
             k = 0
             for i, (g, ts) in enumerate(zip(entries, row_t), start=1):
                 if ts >= we - 0.04:
@@ -790,7 +921,7 @@ def schedule(items: list[OverlayItem], plan: list[ScenePlan], st: OverlayStyle,
                     k += 1
                     ts = min(ws + (0.15 if label else 0.0) + 0.08 * (k - 1), we - MIN_SHOW)
                 out.append(_new(Frame(g, part="row", index=i, list_label=label), ts, we, "list",
-                                "slide_left", g.scene, stacked=True))
+                                motion_of("LIST", st, g), g.scene, stacked=True))
 
     if words is not None and synced[1]:
         log(f"[BUILD] Đồ họa chữ khớp giọng đọc: {synced[0]}/{synced[1]} mục hiện đúng lúc "
@@ -1131,7 +1262,7 @@ def prepare(s, plan: list[ScenePlan], out_dir: Path, log: LogFn = print,
         return []
     items, errors = load_overlays(path)
     e2, warns = check_items(items, [p.number for p in plan])
-    errors += e2
+    errors += e2 + load_overlay_style(path)[1]
     if errors:
         for e in errors:
             log(f"[FAIL] Đồ họa chữ: {e}")
@@ -1140,7 +1271,7 @@ def prepare(s, plan: list[ScenePlan], out_dir: Path, log: LogFn = print,
         log(f"[WARN] Đồ họa chữ: {wmsg}")
     if not fonts_ok():
         log("[WARN] Đồ họa chữ: thiếu font trong assets/overlay-fonts → dùng font thay thế")
-    st = OverlayStyle.from_settings(s)
+    st = style_for(s, path, log)
     words = voice_words(s, plan, items, log) if getattr(s, "overlay_sync", True) else None
     rows: list[TimingRow] = []
     avoid = bool(getattr(s, "overlay_avoid_overlap", True))
@@ -1316,7 +1447,7 @@ def scene_image(input_dir: Path, scene: int):
 
 
 def preview_file(items: list[OverlayItem], s, out: Path) -> Path:
-    st = OverlayStyle.from_settings(s)
+    st = style_for(s)
     sheet = preview_sheet(items, int(s.width), int(s.height), st,
                           background=lambda n: scene_image(s.input_dir, n))
     out = Path(out)
@@ -1326,7 +1457,7 @@ def preview_file(items: list[OverlayItem], s, out: Path) -> Path:
 
 
 TEMPLATE_ROWS = [
-    ["scene", "type", "text", "sub", "label", "until", "start", "dur"],
+    ["scene", "type", "text", "sub", "label", "until", "start", "dur", "motion"],
     ["1", "CINEMA", "Judea · 1st century", "", "", "2", "", ""],
     ["1", "CHAPTER", "When the righteous are finally revealed", "1 Enoch 38", "", "", "", ""],
     ["2", "PLACE", "Qumran, Judean Desert", "Spring 1947", "", "", "", ""],
@@ -1369,6 +1500,21 @@ GUIDE_ROWS = [
     ["start", "Hiện sau bao nhiêu giây kể từ đầu cảnh (trống = tự khớp giọng đọc, không khớp "
               "được thì 0.35 giây)."],
     ["dur", "Hiện bao nhiêu giây (trống = tới hết cảnh / tới cảnh 'until')."],
+    ["motion", "(0.8.0, tùy chọn) Kiểu hiện riêng của dòng này: fade (mờ dần), rise (trồi lên), "
+               "slide_left / slide_right (trượt từ trái / phải), drop (rơi xuống), pop (bật ra), "
+               "settle (lắng), slam (đập). Trống = theo bộ giao diện."],
+    ["GIAO DIEN", "(0.8.0) Sheet GIAO DIEN chọn giao diện cho cả video: 'bo' = co-dien, dien-anh, "
+                  "bao-chi, hien-dai, ho-so, su-thi; 'mau_nhan' = mã hex màu nhấn; 'mau_dau' = màu "
+                  "dấu mộc; 'do_dam' = độ đậm hộp 0–1. Trong app, ô Bộ giao diện để 'Theo file "
+                  "đồ họa' thì dùng sheet này."],
+]
+
+STYLE_TEMPLATE = [
+    ["khoa", "gia_tri", "ghi chú"],
+    ["bo", "co-dien", "co-dien, dien-anh, bao-chi, hien-dai, ho-so, su-thi"],
+    ["mau_nhan", "#C9A45C", "màu nhấn (mã hex) — nên lấy theo bảng màu của video"],
+    ["mau_dau", "#B3261E", "màu dấu mộc (STAMP)"],
+    ["do_dam", "0.8", "độ đậm hộp nền 0–1"],
 ]
 
 
@@ -1383,10 +1529,18 @@ def write_template(dest: Path) -> Path:
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="10B981")
-    for col, wd in zip("ABCDEFGH", (8, 11, 60, 26, 26, 8, 8, 8)):
+    for col, wd in zip("ABCDEFGHI", (8, 11, 60, 26, 26, 8, 8, 8, 12)):
         ws.column_dimensions[col].width = wd
     for row in ws.iter_rows(min_row=2):
         row[2].alignment = Alignment(wrap_text=True)
+    gd = wb.create_sheet("GIAO DIEN")
+    for r in STYLE_TEMPLATE:
+        gd.append(r)
+    for c in gd[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="10B981")
+    for col, wd in zip("ABC", (14, 14, 60)):
+        gd.column_dimensions[col].width = wd
     g = wb.create_sheet("HUONG DAN")
     for r in GUIDE_ROWS:
         g.append(r)

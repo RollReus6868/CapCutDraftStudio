@@ -789,9 +789,15 @@ def build_overlay_card(app, host, th, row: int):
                 hint="Mặc định 1.00").grid(row=3, column=1, sticky="ew", pady=(14, 0))
     SliderField(card, th, "Chữ trích dẫn hiện trước giọng đọc", app.vars["overlay_quote_lead"],
                 from_=0.0, to=2.0, step=0.05, decimals=2, unit="giây",
-                hint="Mặc định 0.75 — mỗi chữ trong khung trích dẫn hiện sớm hơn tiếng đọc "
-                     "để người xem kịp đọc (0.5–1 giây là vừa)").grid(
+                hint="Mặc định 0.75 (0.5–1 giây là vừa để kịp đọc)").grid(
         row=4, column=0, sticky="ew", padx=(0, 16), pady=(14, 0))
+    from ..overlay_draw import PACKS
+    labeled_combo(card, th, "Bộ giao diện", app.vars["overlay_pack"],
+                  [("file", "Theo file đồ họa (sheet GIAO DIEN)")]
+                  + [(k, f"{p.title} — {p.hint}") for k, p in PACKS.items()],
+                  fallback="file", width=30,
+                  hint="Font, hộp, màu, chuyển động — mỗi video một bộ").grid(
+        row=4, column=1, sticky="nw", pady=(14, 0))
     btns = ttk.Frame(card, style="Surface.TFrame")
     btns.grid(row=5, column=0, columnspan=2, sticky="w", pady=(16, 0))
     ttk.Button(btns, text="Tạo file mẫu", style="Secondary.TButton",
@@ -1676,6 +1682,19 @@ lời đọc thì hiện ở đầu cảnh. Ô start (số giây) luôn thắng.
 đúng lúc giọng đọc nói tới" để quay về kiểu cũ (luôn hiện ở đầu cảnh).
 Mỗi lần dựng có báo cáo _capcut_draft_studio/khop-giong-doc.csv (mở bằng
 Excel): từng đồ họa hiện lúc nào, giọng nói tới lúc nào, khớp ra sao.
+
+MỖI VIDEO MỘT GIAO DIỆN (0.8.0): sheet GIAO DIEN trong file overlay.xlsx
+chọn bộ giao diện cho cả video — font, màu chữ, hộp (đặc / bo góc / viền),
+kiểu chuyển động — kèm màu nhấn riêng của video:
+  bo        co-dien (Cổ điển), dien-anh (Điện ảnh), bao-chi (Báo chí),
+            hien-dai (Hiện đại), ho-so (Hồ sơ), su-thi (Sử thi)
+  mau_nhan  màu nhấn, mã hex (vd #C8372D)
+  mau_dau   màu dấu mộc        do_dam  độ đậm hộp 0–1
+Cột "motion" (tùy chọn) đổi kiểu hiện của riêng một dòng: fade, rise,
+slide_left, slide_right, drop, pop, settle, slam. Ô "Bộ giao diện" trong
+app để "Theo file đồ họa" thì dùng sheet này; chọn một bộ trong ô đó thì bộ
+đó thắng (màu nhấn vẫn lấy theo file nếu có). File không có sheet GIAO DIEN
+vẽ y như bản cũ (Cổ điển).
 
 Bấm "Tạo file mẫu" để có sẵn file Excel kèm hướng dẫn, "Xem thử đồ họa"
 để xem mọi đồ họa vẽ trên ảnh cảnh của nó. KIỂM TRA báo luôn dòng sai

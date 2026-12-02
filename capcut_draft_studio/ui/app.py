@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.7.4"
+APP_VERSION = "0.8.0"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -180,6 +180,8 @@ STR_DEFAULTS = {
     "overlay_box_alpha": 0.8, "overlay_scale": 1.0,
     # --- 0.7.4 ---
     "overlay_quote_lead": 0.75,
+    # --- 0.8.0 ---
+    "overlay_pack": "file",
 }
 
 #: Ô tích ở thẻ "Chức năng" của trang Tổng quan
@@ -220,6 +222,12 @@ def _color(raw, default: str) -> str:
     if not re.fullmatch(r"[0-9a-fA-F]{6}", v):
         raise BuildError(f"Mã màu '{raw}' không hợp lệ — gõ dạng #C9A45C (6 chữ số hex).")
     return "#" + v.upper()
+
+
+def _pack_value(v) -> str:
+    """'file' (theo file đồ họa) hoặc tên chuẩn của một bộ giao diện."""
+    from ..overlay_draw import pack_name
+    return pack_name(v) or "file"
 
 
 class App:
@@ -744,7 +752,8 @@ class App:
                   enable_remotion=bool(d.get("enable_remotion", False)),
                   overlay_avoid_overlap=bool(d.get("overlay_avoid_overlap", True)),
                   overlay_quote_lead=min(2.0, max(0.0, self._num(d, "overlay_quote_lead",
-                                                                 float, 0.75))))
+                                                                 float, 0.75))),
+                  overlay_pack=_pack_value(d.get("overlay_pack")))
 
         return Settings(ip, ch, name, cap, SFX_LIBRARY, SUB_STYLES,
                         opt("logo_path"), opt("claim_path"), opt("bgm_dir"),

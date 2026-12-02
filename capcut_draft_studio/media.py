@@ -258,6 +258,7 @@ def validate(s: Settings, a: Assets, log: LogFn = print, progress=None, cancel=N
         if of:
             items,oerr=ovl.load_overlays(of)
             e2,owarn=ovl.check_items(items,nums)
+            e2 += ovl.load_overlay_style(of)[1]
             errors += [f"Đồ họa chữ ({of.name}): {e}" for e in oerr+e2]
             for w in owarn[:20]: log(f"[WARN] Đồ họa chữ: {w}")
             for it in items: overlay_kinds.setdefault(it.scene,[]).append(it.kind)

@@ -43,6 +43,8 @@ DEFAULT_CHANNEL_KEYS = {
     "overlay_avoid_overlap",
     # --- thêm từ 0.7.4 ---
     "overlay_quote_lead",
+    # --- thêm từ 0.8.0 ---
+    "overlay_pack",
 }
 
 def load_json(path: Path, default):
