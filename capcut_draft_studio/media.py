@@ -23,6 +23,8 @@ class ScenePlanList(list):
     errors: list[str] = []
     #: {số cảnh: [loại đồ họa chữ]} — để bảng Cảnh quay ghi chú
     overlays: dict[int, list[str]] = {}
+    #: {số cảnh: [loại âm thanh]} từ file *_am_thanh.xlsx (0.10.0)
+    sounds: dict[int, list[str]] = {}
 
 def scan_numbered(folder: Path, exts: set[str], log: LogFn = print) -> dict[int, Path]:
     out: dict[int, Path] = {}
@@ -157,6 +159,17 @@ def validate(s: Settings, a: Assets, log: LogFn = print, progress=None, cancel=N
     muls={gaps.SHORT: float(getattr(s,"gap_short_mul",0.5)),
           gaps.LONG: float(getattr(s,"gap_long_mul",1.6))}
     overrides={str(k):v for k,v in (getattr(s,"gap_overrides",None) or {}).items()}
+    # 0.10.0: cột `nghi` của file âm thanh → khoảng nghỉ (mức bạn đặt tay vẫn thắng)
+    sound_sf=None; sound_path=None; sound_gap_keys: set[str]=set()
+    if getattr(s,"enable_sound_plan",False):
+        from . import soundplan as snd
+        sound_path=snd.sound_file(s)
+        if sound_path:
+            sound_sf=snd.load_sound_file(sound_path)
+            if getattr(s,"sound_apply_gaps",True):
+                for k,v in snd.gap_overrides(sound_sf,nums).items():
+                    if k not in overrides:
+                        overrides[k]=v; sound_gap_keys.add(k)
     texts: dict[int,str] = {}
     log(f"[VALIDATE] Kiểm tra {len(nums)} audio...")
     if gap>0 and gap_mode=="smart":
@@ -191,6 +204,8 @@ def validate(s: Settings, a: Assets, log: LogFn = print, progress=None, cancel=N
             g, level, reason = gaps.plan_gap(
                 texts.get(n,""), texts.get(nums[i],""), gap,
                 mode=gap_mode, multipliers=muls, override=overrides.get(str(n)))
+            if str(n) in sound_gap_keys:
+                reason=reason.replace("bạn đặt riêng","theo file âm thanh",1)
             level_counts[level]=level_counts.get(level,0)+1
         slot=ad+g            # độ dài HÌNH của cảnh này
         gap_note=f" + nghỉ {g:.2f}s" if g>0 else ""
@@ -264,6 +279,37 @@ def validate(s: Settings, a: Assets, log: LogFn = print, progress=None, cancel=N
             for it in items: overlay_kinds.setdefault(it.scene,[]).append(it.kind)
             if items:
                 log(f"[PLAN] Đồ họa chữ: {len(items)} mục từ {of.name} — {ovl.summary(items)}")
+    # Nhạc & âm thanh theo file (0.10.0): soát file + báo thiếu file nhạc / hiệu ứng
+    sound_kinds: dict[int,list[str]] = {}
+    if getattr(s,"enable_sound_plan",False):
+        from . import soundplan as snd
+        if sound_sf is None:
+            log("[WARN] Đã bật nhạc & âm thanh theo file nhưng không thấy file *_am_thanh.xlsx "
+                "trong folder VIDEO → dựng với nhạc nền như thường.")
+        else:
+            e3,w3=snd.check(sound_sf,nums)
+            errors += [f"Âm thanh ({sound_path.name}): {e}" for e in sound_sf.errors+e3]
+            for w in w3: log(f"[WARN] Âm thanh: {w}")
+            sound_kinds=sound_sf.kinds_by_scene()
+            folder=snd.music_dir(s)
+            mus=snd.map_music(sound_sf.chang,snd.music_files(folder),folder)
+            miss=[c.bai for c in sound_sf.chang if c.bai not in mus]
+            idx=snd.SfxIndex(snd.sfx_dirs(s)); fx=sound_sf.effects
+            nofile=[r for r in fx if idx.find(r) is None]
+            log(f"[PLAN] Âm thanh ({sound_path.name}): {len(sound_sf.chang)} chặng nhạc, "
+                f"có file {len(sound_sf.chang)-len(miss)}"
+                + (f" (folder {folder.name})" if folder else " (chưa có folder Music trong folder VIDEO)")
+                + f" · {len(fx)} hiệu ứng, tìm thấy file {len(fx)-len(nofile)}"
+                + (f" · nghỉ theo file {len(sound_gap_keys)} cảnh" if sound_gap_keys else ""))
+            if miss:
+                log("[WARN] Âm thanh: chưa có file nhạc cho bài "
+                    + ", ".join(f"{b:03d}" for b in miss[:20])
+                    + (" — các chặng đó sẽ không có nhạc" if len(miss)<len(sound_sf.chang)
+                       else " — dựng với nhạc nền như thường"))
+            for r in nofile[:15]:
+                log(f"[WARN] Âm thanh cảnh {r.scene:04d} ({r.loai}): chưa có file khớp "
+                    f"'{'; '.join(r.tu_khoa) or r.am_thanh}'")
+            if len(nofile)>15: log(f"[WARN] Âm thanh: còn {len(nofile)-15} dòng khác chưa có file")
     if errors and not collect_errors:
         for e in errors: log("[FAIL] "+e)
         raise BuildError(f"{len(errors)} scene thiếu/lỗi asset")
@@ -277,6 +323,7 @@ def validate(s: Settings, a: Assets, log: LogFn = print, progress=None, cancel=N
     if collect_errors:
         for e in errors: log("[FAIL] "+e)
         plan = ScenePlanList(plan); plan.errors = errors; plan.overlays = overlay_kinds
+        plan.sounds = sound_kinds
     return plan
 
 def harvest_sfx_from_capcut(sfx_library: Path, capcut_drafts: Path, log: LogFn=print) -> int:

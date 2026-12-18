@@ -821,6 +821,9 @@ class Renderer:
         from .media import media_duration_sec
         if not (self.s.enable_bgm and self.job.assets.bgm_files):
             return None
+        snd = getattr(self, "_snd", None)
+        if snd is not None and snd.has_music:
+            return None           # 0.10.0: nhạc theo chặng của file âm thanh thay nhạc nền
         total = self.job.duration
         roles = resolve_music_roles(self.s, self.job.assets.bgm_files)
         intros = [r for r in roles if r[1]]
@@ -891,6 +894,69 @@ class Renderer:
         self._ffmpeg(args + ["-filter_complex", chain, "-map", "[aout]",
                              "-c:a", "aac", "-b:a", f"{self.s.render_audio_kbps}k",
                              str(out)], 0.0, "audio")
+        return out
+
+    def _build_sound(self) -> Path | None:
+        """0.10.0: nhạc theo chặng + hiệu ứng + tiếng nền từ file *_am_thanh.xlsx.
+
+        Mỗi đoạn thành một WAV đúng độ dài (âm lượng, mờ vào / mờ ra), rồi trộn tất cả
+        theo thời điểm bắt đầu (adelay) — từng nhóm 24 đoạn để lệnh ffmpeg không quá dài."""
+        snd = getattr(self, "_snd", None)
+        if not snd or not snd.events:
+            return None
+        pdir = self.work / "sound"
+        pdir.mkdir(parents=True, exist_ok=True)
+        pieces: list[tuple[Path, float]] = []
+        for i, e in enumerate(snd.events):
+            self._check()
+            out = pdir / f"e_{i:04d}.wav"
+            af = [f"volume={e.volume:.4f}"]
+            if e.fade_in > 0:
+                af.append(f"afade=t=in:st=0:d={e.fade_in:.4f}")
+            if e.fade_out > 0:
+                af.append(f"afade=t=out:st={max(0.0, e.length - e.fade_out):.4f}"
+                          f":d={e.fade_out:.4f}")
+            try:
+                self._wav(["-i", str(e.path), "-vn", "-t", f"{e.length:.4f}",
+                           "-af", ",".join(af)], out)
+            except Exception as ex:          # một file hỏng không làm hỏng cả video
+                self.log(f"[WARN] Âm thanh cảnh {e.scene:04d} ({e.label}): {ex}")
+                continue
+            pieces.append((out, e.start))
+        return self._mix_at(pieces, self.work / "sound.m4a")
+
+    def _mix_at(self, pieces: list[tuple[Path, float]], out: Path, chunk: int = 24) -> Path | None:
+        """Trộn các file (đặt ở giây bắt đầu của từng file) thành một đường tiếng."""
+        if not pieces:
+            return None
+        mids: list[Path] = []
+        for c in range(0, len(pieces), chunk):
+            self._check()
+            part = pieces[c:c + chunk]
+            args: list[str] = []
+            links: list[str] = []
+            labs: list[str] = []
+            for j, (p, t) in enumerate(part):
+                args += ["-i", str(p)]
+                ms = max(0, int(round(t * 1000)))
+                links.append(f"[{j}:a]adelay={ms}|{ms}[d{j}]")
+                labs.append(f"[d{j}]")
+            mix = (f"amix=inputs={len(labs)}:duration=longest:normalize=0[aout]"
+                   if len(labs) > 1 else "anull[aout]")
+            mid = out.parent / f"{out.stem}_mix{c // chunk:03d}.wav"
+            self._ffmpeg(args + ["-filter_complex", ";".join(links) + ";" + "".join(labs) + mix,
+                                 "-map", "[aout]", "-ar", "48000", "-ac", "2",
+                                 "-c:a", "pcm_s16le", str(mid)], 0.0, "audio")
+            mids.append(mid)
+        args = []
+        for m in mids:
+            args += ["-i", str(m)]
+        chain = ("".join(f"[{i}:a]" for i in range(len(mids)))
+                 + (f"amix=inputs={len(mids)}:duration=longest:normalize=0[aout]"
+                    if len(mids) > 1 else "anull[aout]"))
+        self._ffmpeg(args + ["-filter_complex", chain, "-map", "[aout]",
+                             "-c:a", "aac", "-b:a", f"{self.s.render_audio_kbps}k", str(out)],
+                     0.0, "audio")
         return out
 
     # -- bước 4: trộn cuối ------------------------------------------------ #
@@ -1120,10 +1186,15 @@ class Renderer:
                                          self._cancel, size=(self.w, self.h),
                                          report_dir=Path(self.s.input_dir) / "_capcut_draft_studio",
                                          fps=self.fps)
+            # nhạc & âm thanh theo file (0.10.0): đọc trước để báo thiếu file sớm
+            from . import soundplan
+            from .media import media_duration_sec
+            self._snd = soundplan.prepare(self.s, job.plan, media_duration_sec, self.log)
             segs = self._render_scenes()
             video = self._concat(segs)
             tracks = [t for t in (self._build_voice(), self._build_source_audio(),
-                                  self._build_bgm(), self._build_sfx()) if t]
+                                  self._build_bgm(), self._build_sfx(),
+                                  self._build_sound()) if t]
             self._finish_phase("audio")
             self.log(f"[RENDER] Đang trộn {len(tracks)} đường tiếng và ghi file cuối…")
             if wrap or self._ads:

@@ -2,7 +2,7 @@ from __future__ import annotations
 import json, math, os, random, shutil, time
 from dataclasses import replace
 from pathlib import Path
-from . import animations, cid_clips, inserts, motion, overlays
+from . import animations, cid_clips, inserts, motion, overlays, soundplan
 from .models import Settings, Assets, ScenePlan, LogFn
 from .media import BuildError, media_duration_sec, natural_key, _check, _noop_progress
 from .subtitles import build_srt
@@ -359,12 +359,18 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
         log(f"[BUILD] Hiệu ứng ảnh: {anim_picker.describe()}")
     folder=cc.DraftFolder(str(s.capcut_drafts)); script=folder.create_draft(s.draft_name,s.width,s.height,s.fps,allow_replace=True)
     script.add_track(cc.TrackType.video,"main",relative_index=0)
+    # 0.10.0: nhạc theo chặng + hiệu ứng theo file *_am_thanh.xlsx (trục NỘI DUNG như BGM)
+    snd=soundplan.prepare(s,cplan,audio_len,log)
+    sound_music=bool(snd and snd.has_music)
+    use_bgm=bool(s.enable_bgm and a.bgm_files and not sound_music)
+    if sound_music and s.enable_bgm and a.bgm_files:
+        log("[BUILD] Nhạc theo chặng của file âm thanh thay cho nhạc nền của kênh")
     # Thứ tự hàng audio trong timeline CapCut: track có render_index NHỎ hơn nằm
     # TRÊN (sát video). 0.5.5 làm ngược nên nhạc nền nằm trên giọng đọc. Nay:
     # giọng đọc (0) → SFX (0) → nhạc nền (1) → kho SFX tắt tiếng (2).
     if s.enable_voice:script.add_track(cc.TrackType.audio,"voice",relative_index=0)
     if placed:script.add_track(cc.TrackType.audio,"sfx",relative_index=0)
-    if s.enable_bgm and a.bgm_files:
+    if use_bgm:
         script.add_track(cc.TrackType.audio,"bgm_a",relative_index=BGM_LAYER)
         script.add_track(cc.TrackType.audio,"bgm_b",relative_index=BGM_LAYER)
     if muted:script.add_track(cc.TrackType.audio,"sfx_kho",mute=True,relative_index=BGM_LAYER+1)
@@ -489,7 +495,7 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
                                                volume=0.0),cid_clips.TRACK)
     # BGM: first intro track then round-robin background with crossfades.
     # Tính trên trục NỘI DUNG; put_audio tự cắt quanh quảng cáo.
-    if s.enable_bgm and a.bgm_files:
+    if use_bgm:
         roles=resolve_music_roles(s,a.bgm_files); intros=[x for x in roles if x[1]]; bgs=[x for x in roles if x[2]]
         log(f"[BUILD] Âm lượng: giọng đọc {float(s.voice_vol):.2f} · nhạc nền {float(s.bgm_body_vol):.2f}"
             + (f" · bài intro {intros[0][0].name} {float(s.bgm_intro_vol_high):.2f}→{float(s.bgm_intro_vol_low):.2f}"
@@ -530,6 +536,20 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
                 track=pick_track(cursor); put_audio(track,f,cursor,want,s.bgm_body_vol*mul,xf if cursor>bg_start else 0,xf)
                 track_end[track]=cursor+want
                 cursor += max(0.05,want-xf); guard+=1
+    # 0.10.0: nhạc từng chặng, hiệu ứng, tiếng nền — mỗi nhóm một dãy track riêng, hai tiếng
+    # chồng giờ nằm hai track khác nhau; put_audio tự cắt quanh quảng cáo như nhạc nền
+    if snd and snd.events:
+        fam={"nhac":("am_nhac",BGM_LAYER),"sfx":("am_sfx",0),"nen":("am_nen",BGM_LAYER)}
+        made: set[str]=set(); n_ev=0
+        for ev,lane in soundplan.assign_tracks(snd.events):
+            base,ri=fam[ev.kind]; name=f"{base}_{lane+1}"
+            if name not in made:
+                script.add_track(cc.TrackType.audio,name,relative_index=ri); made.add(name)
+            try:
+                put_audio(name,ev.path,ev.start,ev.length,ev.volume,ev.fade_in,ev.fade_out); n_ev+=1
+            except Exception as e:
+                log(f"[WARN] Âm thanh cảnh {ev.scene:04d} ({ev.label}): không đặt được — {e}")
+        log(f"[BUILD] Đã đặt {n_ev} đoạn âm thanh theo file trên {len(made)} track")
     # SFX placed at scene starts, muted library preloaded after timeline
     for i,it in enumerate(placed):
         t=cplan[i%len(cplan)].start; d=min(2.0,audio_len(Path(it["path"])),max(0.1,total-t))

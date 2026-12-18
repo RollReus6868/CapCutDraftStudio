@@ -47,6 +47,9 @@ DEFAULT_CHANNEL_KEYS = {
     "overlay_pack",
     # --- thêm từ 0.9.0 (clip CID: mỗi kênh một ngách) ---
     "enable_cid_clips", "cid_pool_dir", "cid_clip_count", "cid_clip_min", "cid_clip_max",
+    # --- thêm từ 0.10.0 ---
+    "enable_sound_plan", "sound_sfx_dir", "sound_music_vol", "sound_sfx_vol",
+    "sound_crossfade", "sound_apply_gaps",
 }
 
 def load_json(path: Path, default):

@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.9.0
+# CapCut Draft Studio 0.10.0
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,24 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.10.0
+
+- **Nhạc và hiệu ứng âm thanh tự đặt theo file.** Bật ở *Cài đặt → Nâng cao → Nhạc & âm thanh
+  theo file*. Tool đọc file `<tên>_am_thanh.xlsx` trong folder VIDEO (skill chia kịch bản xuất ở
+  chế độ chỉ ảnh) và tự đặt cho cả draft CapCut lẫn file mp4:
+  - **nhạc từng chặng**: bài 001, 002… (folder `Music` trong folder VIDEO) bắt đầu đúng cảnh đầu
+    chặng, thay nhạc nền của kênh. `NOI_NHAC` chồng mờ hai bài, `LANG_NHAC` cho bài trước mờ hết
+    đúng ranh giới, `NGAT_NHAC` dừng gọn ngay sau giọng đọc rồi lặng một nhịp. Bài ngắn hơn chặng
+    tự lặp, dài hơn thì cắt và mờ dần;
+  - **hiệu ứng** `CHUYEN`, `NHAN`, `DAN`, `SFX` ở đầu cảnh hoặc trong khoảng nghỉ sau lời đọc,
+    **tiếng nền** `NEN` lặp từ cảnh `scene` tới cảnh `until`; âm lượng theo cột `muc`. File hiệu
+    ứng tìm theo cột `tu_khoa` trong folder `SFX` (VIDEO, KÊNH hoặc folder chọn trong Cài đặt);
+  - **cột `nghi`** thành khoảng nghỉ (dòng nối / ngắt nhạc áp cho cảnh ngay trước); mức bạn đặt
+    tay ở tab Cảnh quay vẫn thắng.
+- KIỂM TRA báo bài nhạc và dòng hiệu ứng chưa có file; cột Ghi chú ở tab Cảnh quay có dấu ♪.
+- Tắt mặc định: project không bật thì draft và mp4 y hệt 0.9.0. Quảng cáo giữa video vẫn làm
+  nhạc và hiệu ứng tạm dừng rồi chạy tiếp như nhạc nền.
 
 ## Mới ở 0.9.0
 

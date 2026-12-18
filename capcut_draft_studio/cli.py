@@ -68,6 +68,10 @@ def load_values(args) -> dict:
         data["enable_remotion"] = True
     if getattr(args, "no_remotion", False):
         data["enable_remotion"] = False
+    if getattr(args, "sound", False):
+        data["enable_sound_plan"] = True
+    if getattr(args, "no_sound", False):
+        data["enable_sound_plan"] = False
     for flag in ("no_overlays", "no_subtitles"):
         if getattr(args, flag, False):
             data["enable_overlays" if flag == "no_overlays" else "enable_subtitles"] = False
@@ -222,6 +226,9 @@ def main(argv=None) -> int:
         p.add_argument("--remotion", action="store_true",
                        help="Vẽ TERM, TIMELINE bằng Remotion (cần cài trước)")
         p.add_argument("--no-remotion", action="store_true", help="Không dùng Remotion")
+        p.add_argument("--sound", action="store_true",
+                       help="Bật nhạc & âm thanh theo file *_am_thanh.xlsx (0.10.0)")
+        p.add_argument("--no-sound", action="store_true", help="Tắt nhạc & âm thanh theo file")
 
     for name in ("check", "build", "render", "overlay-preview"):
         common(sub.add_parser(name))
