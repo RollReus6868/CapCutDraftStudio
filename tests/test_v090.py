@@ -1,0 +1,359 @@
+"""0.9.0: clip CID (Claim ID) chèn giữa video + khai báo tab Da_Dang_Claim + dò mốc mp4.
+
+Luật UZU: 2–3 clip khác nhau, mỗi đoạn > 5 s (tool: số giây nguyên 6–18), không nằm
+trong 15 % đầu / cuối, không liền kề, tràn màn hình, tắt tiếng, phụ đề / chữ / logo tắt
+trong lúc clip hiện; mốc ghi MM:SS (< 60 phút) hoặc HH:MM:SS (≥ 60 phút).
+"""
+from __future__ import annotations
+
+import json
+import random
+import re
+import shutil
+import subprocess
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from capcut_draft_studio import cid_clips, config
+from capcut_draft_studio.cid_clips import CidError, fmt_time, layout
+from capcut_draft_studio.inserts import Piece
+from capcut_draft_studio.models import Settings
+
+from test_v059 import _real_pycapcut, _wav
+
+FF = shutil.which("ffmpeg")
+
+
+# --------------------------------------------------------------------------- #
+# phần thuần
+# --------------------------------------------------------------------------- #
+def test_time_format_follows_video_length():
+    assert fmt_time(972, long=False) == "16:12"
+    assert fmt_time(972, long=True) == "00:16:12"
+    assert fmt_time(3725, long=True) == "01:02:05"
+    assert fmt_time(5, long=False) == "00:05"
+    assert not cid_clips.is_long(3599.4) and cid_clips.is_long(3600) and cid_clips.is_long(5000)
+    rep = cid_clips.Report([cid_clips.Entry("CS1 (1) - a", 972, 983)], 3500.0, "draft", "EP001")
+    assert rep.rows("https://youtu.be/abcdefghijk") == [
+        ["https://youtu.be/abcdefghijk", "CS1 (1) - a", "16:12", "16:23", "", "EP001"]]
+    rep.total = 3720.0
+    assert rep.tsv() == "\tCS1 (1) - a\t00:16:12\t00:16:23\t\tEP001"
+
+
+def test_clip_code_and_title():
+    p = Path("/x/CS00960 (394) - Exploring the majestic Cologne Cathedral.mp4")
+    assert cid_clips.clip_title(p) == "CS00960 (394) - Exploring the majestic Cologne Cathedral"
+    assert cid_clips.clip_code(p.name) == "CS00960"
+    assert cid_clips.clip_code("abc.mp4") == ""
+    assert cid_clips.is_16x9(1920, 1080) and cid_clips.is_16x9(1280, 720)
+    assert not cid_clips.is_16x9(1440, 1080) and not cid_clips.is_16x9(1080, 1920)
+
+
+def _check_layout(starts, lens, total, allowed):
+    lo, hi = cid_clips.EDGE_RULE * total, (1 - cid_clips.EDGE_RULE) * total
+    ends = [s + n for s, n in zip(starts, lens)]
+    for s, e in zip(starts, ends):
+        assert isinstance(s, int)
+        assert s >= lo and e <= hi
+        assert any(a <= s and e <= b for a, b in allowed)
+    for e, s in zip(ends, starts[1:]):
+        assert s - e >= cid_clips.MIN_GAP
+
+
+def test_layout_spreads_clips_inside_the_middle_70_percent():
+    total = 3600.0
+    starts = layout([11, 10, 15], [(0, total)], total, total)
+    _check_layout(starts, [11, 10, 15], total, [(0, total)])
+    # rải đều: mỗi clip nằm trong một phần ba của khoảng giữa
+    third = (0.68 * total) / 3
+    for i, s in enumerate(starts):
+        assert 0.16 * total + i * third <= s <= 0.16 * total + (i + 1) * third
+
+
+def test_layout_avoids_ads_intro_outro_and_rejects_short_videos():
+    total = 600.0
+    # nội dung bị quảng cáo chia ở 290–310; outro sau 580
+    allowed = [(5.0, 290.0), (310.0, 580.0)]
+    for lens in ([12, 12, 12], [18, 18], [6, 6, 6]):
+        starts = layout(lens, allowed, total, total)
+        _check_layout(starts, lens, total, allowed)
+    # quảng cáo nằm đúng chỗ clip giữa định đặt → clip được dời ra khỏi quảng cáo
+    starts = layout([15, 15, 15], [(0, 295.0), (305.0, 600.0)], total, total)
+    assert all(not (s < 305 and s + 15 > 295) for s in starts)
+    with pytest.raises(CidError, match="quá ngắn"):
+        layout([15, 15, 15], [(0, 100.0)], 100.0, 100.0)
+    # độ dài chưa chắc (nhạc CID đuôi) → lề đầu theo bản dài, lề cuối theo bản ngắn
+    lo, hi = cid_clips.bounds(500.0, 700.0)
+    assert lo >= 0.15 * 700 and hi <= 0.85 * 500
+
+
+def test_cut_pieces_keeps_source_continuous():
+    pcs = cid_clips.cut_pieces([Piece(10.0, 0.0, 40.0)], [(20.0, 30.0)])
+    assert pcs == [Piece(10.0, 0.0, 10.0), Piece(30.0, 20.0, 20.0)]
+    assert cid_clips.cut_pieces([Piece(0.0, 0.0, 5.0)], [(20.0, 30.0)]) == [Piece(0.0, 0.0, 5.0)]
+    assert cid_clips.cut_pieces([Piece(21.0, 3.0, 5.0)], [(20.0, 30.0)]) == []
+    assert cid_clips.cut_pieces([Piece(1.0, 0.0, 2.0)], []) == [Piece(1.0, 0.0, 2.0)]
+
+
+def test_trim_srt_removes_subtitles_under_clips(tmp_path):
+    srt = tmp_path / "s.srt"
+    srt.write_text("1\n00:00:10,000 --> 00:00:16,000\nmot\n\n"
+                   "2\n00:00:16,000 --> 00:00:22,000\nhai\n\n"
+                   "3\n00:00:22,000 --> 00:00:30,000\nba\n\n"
+                   "4\n00:00:30,000 --> 00:00:31,000\nbon\n\n", encoding="utf-8")
+    assert cid_clips.trim_srt(srt, [(15.0, 27.0)]) == 3
+    cues = re.findall(r"(\S+) --> (\S+)\n(\w+)", srt.read_text(encoding="utf-8"))
+    assert cues == [("00:00:10,000", "00:00:15,000", "mot"),
+                    ("00:00:27,000", "00:00:30,000", "ba"),
+                    ("00:00:30,000", "00:00:31,000", "bon")]
+
+
+def test_rule_check_flags_every_broken_rule():
+    E = cid_clips.Entry
+    ok = cid_clips.Report([E("a", 200, 210), E("b", 400, 412), E("c", 600, 615)], 1000.0, "mp4")
+    assert cid_clips.check_rules(ok) == []
+    bad = cid_clips.Report([E("a", 100, 105), E("a", 120, 150), E("c", 900, 910)], 1000.0, "mp4")
+    msgs = " | ".join(cid_clips.check_rules(bad))
+    for part in ("lặp", "lớn hơn 5", "tối đa 20", "15% đầu", "15% cuối", "quá sát"):
+        assert part in msgs
+
+
+def test_settings_and_persisted_keys():
+    s = Settings(input_dir=Path("."), channel_dir=Path("."), draft_name="EP9",
+                 capcut_drafts=Path("."))
+    assert not s.enable_cid_clips and s.cid_clip_count == 3
+    assert cid_clips.ma_tap_of(s) == "EP9"
+    s.cid_ma_tap = " EP001 "
+    assert cid_clips.ma_tap_of(s) == "EP001"
+    for key in ("enable_cid_clips", "cid_pool_dir", "cid_clip_count", "cid_clip_min",
+                "cid_clip_max"):
+        assert key in config.DEFAULT_CHANNEL_KEYS
+    s.cid_clip_min, s.cid_clip_max, s.cid_clip_count = 25, 2, 7
+    assert cid_clips.settings_lengths(s) == (3, 6, 18)
+
+
+def test_report_roundtrip_and_files(tmp_path):
+    rep = cid_clips.Report([cid_clips.Entry("CS1 (1) - Thử, có dấu phẩy", 61, 72, "/p.mp4",
+                                            61.0, 72.0)], 200.0, "mp4", "EP001",
+                           video_url="https://www.youtube.com/watch?v=abcdefghijk")
+    mp4 = tmp_path / "out" / "video.mp4"
+    mp4.parent.mkdir()
+    path = cid_clips.write_report(rep, tmp_path / "proj", also=mp4, log=lambda m: None)
+    assert path == tmp_path / "proj" / "cid-khai-bao.json"
+    assert cid_clips.sidecar(mp4).is_file()
+    assert (mp4.parent / "video.cid-khai-bao.csv").is_file()
+    back = cid_clips.load_report(path)
+    assert back.entries == rep.entries and back.video_url == rep.video_url
+    csv_text = (tmp_path / "proj" / "cid-khai-bao.csv").read_text(encoding="utf-8-sig")
+    assert csv_text.splitlines()[0] == ",".join(cid_clips.HEADERS)
+    assert '"CS1 (1) - Thử, có dấu phẩy",01:01,01:12,,EP001' in csv_text
+
+
+# --------------------------------------------------------------------------- #
+# dựng draft / render thật
+# --------------------------------------------------------------------------- #
+def _clip(path: Path, src: str, seconds: float, size="320x180") -> Path:
+    if not FF:
+        pytest.skip("cần ffmpeg")
+    subprocess.run([FF, "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"{src}=s={size}:r=30" + (f":d={seconds}" if "testsrc" in src else ""),
+                    "-f", "lavfi", "-i", f"sine=f=1000:d={seconds}", "-t", str(seconds),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)],
+                   check=True)
+    return path
+
+
+def _project(tmp_path: Path, n: int, sec: float):
+    from PIL import Image, ImageDraw
+    rng = random.Random(7)
+    for i in range(1, n + 1):
+        _wav(tmp_path / "Audio" / f"{i}.wav", sec)
+        (tmp_path / "Images").mkdir(exist_ok=True)
+        im = Image.new("RGB", (320, 180), tuple(rng.randint(0, 255) for _ in range(3)))
+        ImageDraw.Draw(im).text((10, 10), f"SCENE {i}", fill="white")
+        im.save(tmp_path / "Images" / f"{i}.png")
+        (tmp_path / "Texts").mkdir(exist_ok=True)
+        (tmp_path / "Texts" / f"{i}.txt").write_text(f"Day la cau {i}.", encoding="utf-8")
+    _wav(tmp_path / "CH" / "BGM" / "1.wav", 60)
+    (tmp_path / "CH" / "Logo").mkdir(parents=True)
+    Image.new("RGB", (20, 20), "white").save(tmp_path / "CH" / "Logo" / "logo.png")
+    pool = tmp_path / "pool"
+    pool.mkdir()
+    _clip(pool / "CS00960 (394) - Exploring the majestic Cologne Cathedral.mp4", "testsrc2", 20)
+    _clip(pool / "CS00536 (333) - People walk past the White House.mp4", "mandelbrot", 18)
+    _clip(pool / "CS00862 (1107) - Panoramic view of misty mountains.mp4", "life", 16)
+    _clip(pool / "CS00001 (1) - Four by three.mp4", "testsrc", 12, size="240x180")
+    (tmp_path / "drafts").mkdir()
+    return pool
+
+
+def _segs(track):
+    return sorted(((x["target_timerange"]["start"] / 1e6,
+                    x["target_timerange"]["duration"] / 1e6, x) for x in track["segments"]),
+                  key=lambda t: t[0])
+
+
+def _overlaps(a, b, holes):
+    return any(a < y - 1e-3 and b > x + 1e-3 for x, y in holes)
+
+
+def test_draft_places_cid_clips_by_the_six_rules(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 30, 6.0)
+    ad = _clip(tmp_path / "ad.mp4", "testsrc", 7)
+    from PIL import Image
+    Image.new("RGB", (64, 36), "red").save(tmp_path / "intro.png")
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import scan_assets, validate
+    logs: list[str] = []
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 gap_mode="fixed", enable_claim=False, image_anim="zoom_in",
+                 enable_intro=True, intro_path=tmp_path / "intro.png", intro_img_dur=3.0,
+                 enable_ad=True, ad_path=ad, ad_after="10",
+                 enable_cid_clips=True, cid_pool_dir=pool, cid_ma_tap="EP001")
+    assets = scan_assets(s, logs.append)
+    plan = validate(s, assets, logs.append)
+    d = json.loads((build(s, assets, plan, logs.append) / "draft_content.json")
+                   .read_text(encoding="utf-8"))
+    tracks = {t["name"]: t for t in d["tracks"]}
+    assert any("không phải 16:9" in m for m in logs)
+    cid = _segs(tracks[cid_clips.TRACK])
+    assert len(cid) == 3
+    mats = {m["id"]: m for m in d["materials"]["videos"]}
+    names = [Path(mats[x["material_id"]]["path"]).stem for _, _, x in cid]
+    assert len(set(names)) == 3 and not any("Four by three" in n for n in names)
+    total = 3.0 + plan[-1].end + 7.0
+    trans_ids = {m["id"] for m in d["materials"].get("transitions", [])}
+    holes = []
+    for st, du, x in cid:
+        assert st == int(st) and du == int(du) and 6 <= du <= 18      # tròn giây
+        assert x["volume"] == 0.0 and x["speed"] == 1.0                # tắt tiếng, tốc độ gốc
+        assert x["source_timerange"]["start"] == 0
+        assert x["source_timerange"]["duration"] == x["target_timerange"]["duration"]
+        assert st >= 0.15 * total and st + du <= 0.85 * total
+        assert x["common_keyframes"] == []                             # không zoom / trượt
+        assert not trans_ids & set(x["extra_material_refs"])           # không chuyển cảnh
+        assert x["clip"]["flip"] == {"horizontal": False, "vertical": False}
+        assert x["clip"]["scale"] == {"x": 1.0, "y": 1.0}
+        holes.append((st, st + du))
+    for (a, b), (c, _) in zip(holes, holes[1:]):
+        assert c - b >= cid_clips.MIN_GAP
+    # không đè intro (0–3 s) và quảng cáo (sau cảnh 10)
+    ad_at = 3.0 + plan[9].end
+    assert not _overlaps(ad_at, ad_at + 7.0, holes)
+    # track clip CID nằm trên mọi track hình khác
+    ri = {n: t["segments"][0]["render_index"] for n, t in tracks.items()
+          if t["type"] == "video" and t["segments"]}
+    assert ri[cid_clips.TRACK] == max(ri.values())
+    # logo + phụ đề tắt trong lúc clip CID hiện
+    for st, du, _ in _segs(tracks["logo"]):
+        assert not _overlaps(st, st + du, holes)
+    subs = [t for n, t in tracks.items() if t["type"] == "text"]
+    assert subs
+    for t in subs:
+        for st, du, _ in _segs(t):
+            assert not _overlaps(st, st + du, holes)
+    # file khai báo
+    rep = cid_clips.load_report(tmp_path / "_capcut_draft_studio" / "cid-khai-bao.json")
+    assert rep.source == "draft" and rep.ma_tap == "EP001" and not rep.long
+    assert [(e.start, e.end) for e in rep.entries] == [(int(a), int(b)) for a, b in holes]
+    assert [e.title for e in rep.entries] == names
+    csv_rows = (tmp_path / "_capcut_draft_studio" / "cid-khai-bao.csv").read_text(
+        encoding="utf-8-sig").splitlines()[1:]
+    assert all(re.fullmatch(r',[^,]+,\d\d:\d\d,\d\d:\d\d,,EP001', r) for r in csv_rows)
+
+
+def test_draft_without_cid_has_no_cid_track_or_report(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 6, 3.0)
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import scan_assets, validate
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 enable_claim=False, cid_pool_dir=pool)
+    assets = scan_assets(s, lambda m: None)
+    plan = validate(s, assets, lambda m: None)
+    d = json.loads((build(s, assets, plan, lambda m: None) / "draft_content.json")
+                   .read_text(encoding="utf-8"))
+    assert cid_clips.TRACK not in {t["name"] for t in d["tracks"]}
+    assert not (tmp_path / "_capcut_draft_studio" / "cid-khai-bao.json").exists()
+
+
+def test_too_short_video_gives_a_clear_build_error(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 4, 3.0)
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import BuildError, scan_assets, validate
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 enable_claim=False, enable_cid_clips=True, cid_pool_dir=pool)
+    assets = scan_assets(s, lambda m: None)
+    plan = validate(s, assets, lambda m: None)
+    with pytest.raises(BuildError, match="quá ngắn"):
+        build(s, assets, plan, lambda m: None)
+
+
+def _volume(path: Path, start: float, dur: float) -> float:
+    out = subprocess.run([FF, "-ss", str(start), "-t", str(dur), "-i", str(path), "-af",
+                          "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+    return float(re.search(r"max_volume: (-?[\d.]+) dB", out.stderr).group(1))
+
+
+def test_render_then_scan_finds_exact_marks(tmp_path):
+    pool = _project(tmp_path, 14, 6.0)
+    from capcut_draft_studio import cid_scan, render
+    from capcut_draft_studio.media import scan_assets, validate
+    from capcut_draft_studio.subtitles import build_srt
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 gap_mode="fixed", enable_claim=False, image_anim="zoom_in",
+                 enable_bgm=False, render_res="360", render_preset="ultrafast",
+                 enable_cid_clips=True, cid_pool_dir=pool, cid_clip_count=2,
+                 cid_clip_min=8, cid_clip_max=8, cid_ma_tap="EP7")
+    assets = scan_assets(s, lambda m: None)
+    plan = validate(s, assets, lambda m: None)
+    out = tmp_path / "_render" / "ep.mp4"
+    srt = out.parent / "ep.srt"
+    build_srt(s, plan, srt, lambda m: None)
+    render.Renderer(render.RenderJob("ep", s, assets, list(plan), out, srt_path=srt),
+                    log=lambda m: None).run()
+    rep = cid_clips.load_report(cid_clips.sidecar(out))
+    assert rep.source == "render" and len(rep.entries) == 2
+    for e in rep.entries:
+        # tiếng của clip (sine 1000 Hz) không lọt ra: giọng đọc mẫu là im lặng
+        assert _volume(out, e.start + 0.5, 6.0) < -80
+    # dò lại trên mp4: có khai báo → đúng chỗ; khai báo sai → dò keyframe; không có → cả ngách
+    wrong = cid_clips.Report([cid_clips.Entry(e.title, e.start + 20, e.end + 20, e.path)
+                              for e in rep.entries], rep.total, "draft", "EP7")
+    for hint, pool_dir in ((rep, None), (wrong, None), (None, pool)):
+        got = cid_scan.scan_report(out, hint, pool_dir, "EP7", log=lambda m: None)
+        assert [(e.title, e.start, e.end) for e in got.entries] == \
+            [(e.title, e.start, e.end) for e in rep.entries]
+        for e in got.entries:
+            assert e.exact_start == pytest.approx(e.start, abs=0.04)
+            assert e.exact_end == pytest.approx(e.end, abs=0.04)
+        assert got.warnings == []
+
+
+def test_ui_settings_clamp_cid_values(tmp_path):
+    from capcut_draft_studio.ui.app import App, STR_DEFAULTS
+    from capcut_draft_studio.media import BuildError
+    for sub in ("in", "ch", "dr", "pool"):
+        (tmp_path / sub).mkdir()
+    fake = SimpleNamespace(_num=App._num, log=lambda m: None)
+    data = {k: str(v) for k, v in STR_DEFAULTS.items()}
+    data |= {"input_dir": str(tmp_path / "in"), "channel_dir": str(tmp_path / "ch"),
+            "capcut_drafts": str(tmp_path / "dr"), "draft_name": "x",
+            "enable_cid_clips": True, "cid_pool_dir": str(tmp_path / "pool"),
+            "cid_clip_count": "2", "cid_clip_min": "30", "cid_clip_max": "3",
+            "cid_ma_tap": " EP002 "}
+    s = App.make_settings(fake, data, log=lambda m: None)
+    assert (s.enable_cid_clips, s.cid_clip_count, s.cid_clip_min, s.cid_clip_max,
+            s.cid_ma_tap) == (True, 2, 6, 18, "EP002")
+    data["cid_pool_dir"] = str(tmp_path / "missing")
+    with pytest.raises(BuildError, match="_CID-Pool"):
+        App.make_settings(fake, data, log=lambda m: None)

@@ -148,6 +148,15 @@ class Settings:
     overlay_quote_lead: float = 0.75
     #: 0.8.0: bộ giao diện đồ họa chữ — "file" = theo sheet GIAO DIEN của file đồ họa
     overlay_pack: str = "file"
+    # --- 0.9.0: clip CID (Claim ID) chèn giữa video — xem cid_clips.py ---
+    enable_cid_clips: bool = False
+    #: thư mục NGÁCH trong _CID-Pool/ (vd "_CID-Pool/1. Kinh thánh") — mỗi kênh một ngách
+    cid_pool_dir: Path | None = None
+    cid_clip_count: int = 3          # 2 hoặc 3 clip mỗi video
+    cid_clip_min: int = 8            # độ dài mỗi đoạn (giây nguyên), kẹp 6–18
+    cid_clip_max: int = 15
+    #: Ma_Tap khai báo ở cột F (trống = tên project)
+    cid_ma_tap: str = ""
 
     def intro_file(self) -> Path | None:
         p = self.intro_path

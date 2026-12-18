@@ -6,9 +6,11 @@ Từ 0.4.0, năm mục cũ (Cảnh quay, Nhạc nền, Hiệu ứng SFX, Phụ �
 """
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -1178,6 +1180,309 @@ def _grid_fields(app, card, th, specs, per_row: int = 4):
 
 
 # =========================================================================== #
+# 2b. CLAIM CID (0.9.0) — gắn clip CID + khai báo tab Da_Dang_Claim
+# =========================================================================== #
+CID_COUNT_CHOICES = (("2", "2 clip mỗi video"), ("3", "3 clip mỗi video"))
+CID_COLS = [
+    ("title", "Title Clip CID (cột B)", 460, "w"),
+    ("start", "Start (cột C)", 110, "center"),
+    ("end", "End (cột D)", 110, "center"),
+    ("len", "Dài", 70, "center"),
+    ("ma", "Ma_Tap (cột F)", 120, "center"),
+]
+CID_SOURCE = {
+    "draft": "Theo draft vừa dựng — đúng với file xuất từ CapCut nếu bạn không sửa "
+             "timeline. Có sửa thì bấm \"Dò mốc trên file MP4\".",
+    "render": "Theo file mp4 tool vừa render (ffmpeg) — mốc khớp đúng từng khung hình.",
+    "mp4": "Đã đo trực tiếp trên file mp4 thành phẩm.",
+}
+
+
+def build_cid(app):
+    from .. import cid_clips
+    page = app.pages["cid"]
+    page.columnconfigure(0, weight=1)
+    page.rowconfigure(0, weight=1)
+    th = app.theme
+    app.cid_url = tk.StringVar(value="")
+    app.cid_report = None
+    # cuộn được: hai thẻ cao hơn khung cửa sổ nhỏ, bảng không được bị ép mất
+    scroll = ScrollFrame(page, th)
+    scroll.grid(row=0, column=0, sticky="nsew")
+    host = scroll.inner
+    host.columnconfigure(0, weight=1)
+
+    opts = Card(host, th, "Gắn clip CID khi dựng",
+                "Chỉ bật cho kênh CID (Loai_Kenh = CID). Mỗi lần TẠO PROJECT, tool chọn "
+                "clip trong thư mục ngách của kênh và đặt vào video theo đúng 6 luật vàng.",
+                accent="cid", icon="shield-check")
+    opts.grid_in(row=0, column=0, sticky="ew", pady=(0, 14))
+    for i in range(4):
+        opts.columnconfigure(i, weight=1, uniform="cidopt")
+    ttk.Checkbutton(opts, text="Gắn clip CID vào video (kênh CID)",
+                    variable=app.boolvars["enable_cid_clips"]).grid(
+        row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
+    PathPicker(opts, th, "Thư mục ngách trong _CID-Pool", app.vars["cid_pool_dir"], "dir",
+               hint="Vd …/_CID-Pool/1. Kinh thánh — mỗi kênh một ngách, giữ nguyên tên file",
+               on_change=lambda *_: (app.boolvars["enable_cid_clips"].set(True),
+                                     _cid_pool_info(app))).grid(
+        row=1, column=0, columnspan=2, sticky="new", padx=(0, 16))
+    labeled_combo(opts, th, "Số clip", app.vars["cid_clip_count"], CID_COUNT_CHOICES,
+                  fallback="3", width=18).grid(row=1, column=2, sticky="new", padx=(0, 16))
+    field_row(opts, th, "Ma_Tap", app.vars["cid_ma_tap"], width=18,
+              hint="Mã tập ở cột A tab 1 — trống = tên project").grid(
+        row=1, column=3, sticky="new")
+    field_row(opts, th, "Mỗi clip dài ít nhất (giây)", app.vars["cid_clip_min"],
+              hint="6–18, mặc định 8").grid(row=2, column=2, sticky="new", padx=(0, 16),
+                                             pady=(12, 0))
+    field_row(opts, th, "Dài nhất (giây)", app.vars["cid_clip_max"],
+              hint="6–18, mặc định 15").grid(row=2, column=3, sticky="new", pady=(12, 0))
+    app.cid_pool_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=560,
+                                 justify="left")
+    app.cid_pool_lbl.grid(row=2, column=0, columnspan=2, sticky="nw", pady=(14, 0))
+    ttk.Label(opts, text="Tool tự làm đủ 6 luật: 2–3 clip khác nhau · mỗi đoạn số giây chẵn, "
+                         "bắt đầu tròn giây (End − Start > 5 giây) · không nằm trong 15% đầu "
+                         "và 15% cuối video, hai clip cách nhau ít nhất "
+                         f"{cid_clips.MIN_GAP} giây · tràn màn hình, không lật / đổi màu / "
+                         "đổi tốc độ / hiệu ứng · tắt tiếng clip, giữ giọng đọc và nhạc nền · "
+                         "phụ đề, đồ họa chữ, logo tắt trong lúc clip hiện. Clip không phải "
+                         "16:9 bị bỏ qua.",
+              style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
+        row=3, column=0, columnspan=4, sticky="w", pady=(14, 0))
+
+    rep = Card(host, th, "Khai báo cho tab Da_Dang_Claim",
+               "Mỗi clip một dòng. Mốc ghi MM:SS khi video dưới 60 phút, HH:MM:SS khi từ "
+               "60 phút trở lên.", accent="cid", icon="list-checks")
+    rep.grid_in(row=1, column=0, sticky="ew")
+    rep.columnconfigure(0, weight=1)
+    app.cid_src_lbl = ttk.Label(rep, text="", style="SurfaceDim.TLabel", wraplength=1040,
+                                justify="left")
+    app.cid_src_lbl.grid(row=0, column=0, sticky="w", pady=(0, 10))
+    wrap = ttk.Frame(rep, style="Surface.TFrame")
+    wrap.grid(row=1, column=0, sticky="nsew")
+    tree = ttk.Treeview(wrap, columns=[c[0] for c in CID_COLS], show="headings",
+                        selectmode="browse", height=4)
+    for key, label, width, anchor in CID_COLS:
+        tree.heading(key, text=label, anchor=anchor)
+        tree.column(key, width=width, minwidth=60, anchor=anchor, stretch=(key == "title"))
+    tree.pack(fill="both", expand=True)
+    app.cid_tree = tree
+    app.cid_warn_lbl = ttk.Label(rep, text="", style="Surface.TLabel", wraplength=1040,
+                                 justify="left")
+    app.cid_warn_lbl.grid(row=2, column=0, sticky="w", pady=(8, 0))
+
+    url_row = ttk.Frame(rep, style="Surface.TFrame")
+    url_row.grid(row=3, column=0, sticky="ew", pady=(12, 0))
+    url_row.columnconfigure(0, weight=1)
+    ttk.Label(url_row, text="Link YouTube (dán sau khi đăng — điền cột A)",
+              style="Field.TLabel").grid(row=0, column=0, sticky="w")
+    ttk.Entry(url_row, textvariable=app.cid_url).grid(row=1, column=0, sticky="ew",
+                                                       pady=(5, 0))
+
+    btns = ttk.Frame(rep, style="Surface.TFrame")
+    btns.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+    btns.columnconfigure(0, weight=1)
+    left = ttk.Frame(btns, style="Surface.TFrame")
+    left.grid(row=0, column=0, sticky="w")
+    app.cid_scan_btn = ttk.Button(left, text="Dò mốc trên file MP4…",
+                                  style="Secondary.TButton", command=lambda: _cid_scan(app))
+    app.cid_scan_btn.pack(side="left", padx=(0, 8))
+    ttk.Button(left, text="Mở file CSV", style="Ghost.TButton",
+               command=lambda: _cid_open(app, csv=True)).pack(side="left", padx=(0, 8))
+    ttk.Button(left, text="Mở thư mục", style="Ghost.TButton",
+               command=lambda: _cid_open(app, csv=False)).pack(side="left", padx=(0, 8))
+    ttk.Button(left, text="Tải lại", style="Ghost.TButton",
+               command=lambda: refresh_cid(app)).pack(side="left")
+    ttk.Button(btns, text="Chép dòng cho Google Sheet", style="cid.Do.TButton",
+               command=lambda: _cid_copy(app)).grid(row=0, column=1, sticky="e")
+    ttk.Label(rep, text="Dán vào tab Da_Dang_Claim tại ô cột A của hàng trống đầu tiên (từ "
+                        "hàng 4): đủ 6 cột A–F, cột G (Trạng thái đồng bộ) để trống. Tab "
+                        "San_Xuat_Va_Dang: chọn Trang_Thai Unlisted_Cho_CID (kênh mạnh) hoặc "
+                        "Da_Cong_Khai (kênh mới) và dán link vào cột H.",
+              style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
+        row=5, column=0, sticky="w", pady=(12, 0))
+    th.on_change(lambda c: _cid_paint(app))
+    for key in ("input_dir", "cid_pool_dir"):
+        app.vars[key].trace_add("write", lambda *_: app.root.after_idle(
+            lambda: (refresh_cid(app), _cid_pool_info(app))))
+    refresh_cid(app)
+    _cid_pool_info(app)
+
+
+def _cid_paint(app):
+    th = app.theme
+    try:
+        app.cid_warn_lbl.configure(foreground=th.state["error"])
+    except (tk.TclError, AttributeError):
+        pass
+
+
+def _cid_folder(app) -> Path | None:
+    raw = str(app.vars["input_dir"].get() or "").strip()
+    if raw and Path(raw).is_dir():
+        return Path(raw) / "_capcut_draft_studio"
+    return None
+
+
+def _cid_pool_info(app):
+    from .. import cid_clips
+    lbl = getattr(app, "cid_pool_lbl", None)
+    if lbl is None:
+        return
+    raw = str(app.vars["cid_pool_dir"].get() or "").strip()
+    files = cid_clips.list_pool(raw) if raw else []
+    if not raw:
+        lbl.configure(text="Chưa chọn thư mục ngách.")
+    elif not files:
+        lbl.configure(text="Thư mục này không có file video nào.")
+    else:
+        codes = ", ".join(cid_clips.clip_code(f.name) or f.stem[:12] for f in files[:6])
+        more = f" … (+{len(files) - 6})" if len(files) > 6 else ""
+        lbl.configure(text=f"{len(files)} clip trong ngách: {codes}{more}")
+
+
+def refresh_cid(app, report=None):
+    """Nạp khai báo mới nhất của project đang mở (hoặc `report` vừa có)."""
+    from .. import cid_clips
+    if not hasattr(app, "cid_tree"):
+        return
+    folder = _cid_folder(app)
+    rep = report if report is not None else (
+        cid_clips.load_report(folder / f"{cid_clips.REPORT_STEM}.json") if folder else None)
+    app.cid_report = rep
+    t = app.cid_tree
+    t.delete(*t.get_children())
+    if rep is None:
+        app.cid_src_lbl.configure(text="Chưa có khai báo — bật \"Gắn clip CID\", bấm TẠO "
+                                       "PROJECT (hoặc render), hoặc bấm \"Dò mốc trên file "
+                                       "MP4\" với video đã xuất.")
+        app.cid_warn_lbl.configure(text="")
+        return
+    for e in rep.entries:
+        t.insert("", "end", values=(e.title, cid_clips.fmt_time(e.start, rep.long),
+                                    cid_clips.fmt_time(e.end, rep.long),
+                                    f"{e.end - e.start}s", rep.ma_tap))
+    src = CID_SOURCE.get(rep.source, "")
+    where = f" · {Path(rep.mp4).name}" if rep.mp4 else ""
+    app.cid_src_lbl.configure(
+        text=f"{src}{where} · video {rep.total / 60:.1f} phút · {rep.created}")
+    app.cid_warn_lbl.configure(text="\n".join("⚠ " + w for w in rep.warnings))
+    _cid_paint(app)
+    if rep.video_url and not app.cid_url.get().strip():
+        app.cid_url.set(rep.video_url)
+
+
+def _cid_copy(app):
+    from .. import cid_clips
+    rep = getattr(app, "cid_report", None)
+    if rep is None or not rep.entries:
+        messagebox.showinfo("Chưa có khai báo", "Chưa có dòng khai báo CID nào để chép.")
+        return
+    url = app.cid_url.get().strip()
+    if url and not re.search(r"(watch\?v=|youtu\.be/|shorts/)[\w-]{11}", url):
+        if not messagebox.askyesno("Link YouTube lạ",
+                                   "Link không có mã video 11 ký tự (dạng watch?v=…, "
+                                   "youtu.be/… hoặc shorts/…).\n\nVẫn chép?"):
+            return
+    app.root.clipboard_clear()
+    app.root.clipboard_append(rep.tsv(url))
+    if url != rep.video_url:
+        rep.video_url = url
+        folder = _cid_folder(app)
+        if folder:
+            try:
+                also = Path(rep.mp4) if rep.mp4 and Path(rep.mp4).is_file() else None
+                cid_clips.write_report(rep, folder, also=also, log=app.log)
+            except OSError as e:
+                app.log(f"[WARN] Không lưu được link vào file khai báo: {e}")
+    app.set_status(f"Đã chép {len(rep.entries)} dòng khai báo CID")
+    hint = "" if url else ("\n\nChưa có link YouTube: cột A để trống — dán link vào sau, "
+                           "hoặc để hệ thống tự khớp từ tab 1.")
+    messagebox.showinfo("Đã chép", f"Đã chép {len(rep.entries)} dòng vào clipboard.\n\n"
+                                   "Mở tab Da_Dang_Claim, bấm vào ô cột A của hàng trống đầu "
+                                   f"tiên rồi Ctrl+V.{hint}")
+
+
+def _cid_open(app, csv: bool):
+    from .. import cid_clips
+    folder = _cid_folder(app)
+    if not folder:
+        messagebox.showinfo("Chưa chọn project", "Chọn Folder VIDEO ở trang Tổng quan trước.")
+        return
+    target = folder / f"{cid_clips.REPORT_STEM}.csv"
+    if csv and target.is_file():
+        _open_folder(target)
+    else:
+        _open_folder(folder if folder.is_dir() else folder.parent)
+
+
+def _cid_scan(app):
+    from .. import cid_clips, cid_scan
+    if getattr(app, "_cid_busy", False):
+        return
+    if not render.ffmpeg_ready():
+        messagebox.showerror("Thiếu ffmpeg", render.FFMPEG_HINT)
+        return
+    folder = _cid_folder(app)
+    start_dir = str(app.vars["render_out_dir"].get() or "").strip() or (
+        str(folder.parent / "_render") if folder else "")
+    path = filedialog.askopenfilename(
+        title="Chọn file mp4 đã xuất", initialdir=start_dir if Path(start_dir).is_dir() else None,
+        filetypes=[("Video", "*.mp4 *.mov *.mkv *.m4v"), ("Tất cả", "*.*")])
+    if not path:
+        return
+    mp4 = Path(path)
+    pool = str(app.vars["cid_pool_dir"].get() or "").strip() or None
+    ma = str(app.vars["cid_ma_tap"].get() or "").strip() or \
+        str(app.vars["draft_name"].get() or "").strip()
+    out_dir = folder or mp4.parent
+    hint = cid_clips.load_report(cid_clips.sidecar(mp4)) or (
+        cid_clips.load_report(folder / f"{cid_clips.REPORT_STEM}.json") if folder else None)
+    app._cid_busy = True
+    app.cid_scan_btn.state(["disabled"])
+    app.set_status(f"Đang dò mốc clip CID trên {mp4.name}…")
+    app.log("")
+    app.log(f"[CID] ───── DÒ MỐC CLIP CID: {mp4.name} ─────")
+    put = app.q.put
+
+    def work():
+        log = lambda m: put(("log", m))
+        try:
+            rep = cid_scan.scan_report(mp4, hint, pool, ma, log=log)
+            if hint and hint.video_url:
+                rep.video_url = hint.video_url
+            cid_clips.write_report(rep, out_dir, also=mp4, log=log)
+            put(("cidrep", rep))
+            put(("cid_done", (True, rep)))
+        except Exception as e:
+            put(("cid_done", (False, str(e))))
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def cid_scan_done(app, payload):
+    ok, data = payload
+    app._cid_busy = False
+    app.cid_scan_btn.state(["!disabled"])
+    if not ok:
+        app.set_status("Dò mốc CID thất bại")
+        app.log(f"[ERROR] Dò mốc CID: {data}")
+        messagebox.showerror("Không dò được mốc CID", str(data)[:1500])
+        return
+    rep = data
+    app.set_status(f"Dò mốc CID xong: {len(rep.entries)} clip")
+    if not rep.entries:
+        messagebox.showwarning("Không thấy clip CID",
+                               "Không tìm thấy clip CID nào trong file mp4 này.")
+    elif rep.warnings:
+        messagebox.showwarning("Dò xong — có cảnh báo", "\n".join(rep.warnings)[:1500])
+    else:
+        messagebox.showinfo("Dò xong", f"Đã đo {len(rep.entries)} clip CID trên file mp4. "
+                                       "Bấm \"Chép dòng cho Google Sheet\" để dán vào tab "
+                                       "Da_Dang_Claim.")
+
+
+# =========================================================================== #
 # 3. RENDER VIDEO
 # =========================================================================== #
 QUEUE_COLS = [
@@ -1721,6 +2026,36 @@ không phải vẽ lại cái không đổi. Chưa cài, hoặc clip nào vẽ h
 tự dùng bản vẽ thường — nhật ký ghi [WARN]. Trong CapCut clip nằm trên
 track chu_main như các đồ họa khác. Remotion miễn phí cho cá nhân và
 nhóm tới 3 người (kể cả kiếm tiền); 4 người trở lên cần mua giấy phép.
+
+
+CLIP CID CHO KÊNH CID  (trang Claim CID)
+
+Bật "Gắn clip CID vào video" và chọn THƯ MỤC NGÁCH của kênh trong
+_CID-Pool/ (vd _CID-Pool/1. Kinh thánh). Mỗi lần TẠO PROJECT tool chọn
+2–3 clip KHÁC NHAU trong ngách và đặt vào video đúng 6 luật vàng:
+  • mỗi đoạn dài số giây chẵn (mặc định 8–15 giây), bắt đầu tròn giây;
+  • không nằm trong 15% đầu / 15% cuối video, rải đều ở giữa, hai clip
+    cách nhau ít nhất 30 giây, không đè intro, quảng cáo hay outro;
+  • tràn màn hình, tốc độ gốc, không lật / đổi màu / hiệu ứng / chuyển
+    cảnh; tiếng của clip TẮT HẲN, giọng đọc và nhạc nền vẫn chạy;
+  • phụ đề, đồ họa chữ, logo, claim tắt trong lúc clip hiện;
+  • tên khai báo = đúng tên file (giữ nguyên tên gốc trong kho).
+Clip không phải 16:9 bị bỏ qua. Trong CapCut clip nằm trên track
+cid_clip — ĐỪNG chỉnh màu, tốc độ hay lật clip trên track này.
+
+Khai báo: sau khi dựng, trang Claim CID hiện sẵn các dòng cho tab
+Da_Dang_Claim (Title Clip CID, Start, End, Ma_Tap). Video dưới 60 phút
+ghi MM:SS (vd 16:12), từ 60 phút trở lên ghi HH:MM:SS (vd 01:16:12).
+File cũng nằm ở _capcut_draft_studio/cid-khai-bao.csv.
+
+Xuất bằng CapCut: mở draft, Export như thường. Nếu có sửa timeline (xoá,
+kéo cảnh) thì bấm "Dò mốc trên file MP4…" và chọn file vừa xuất — tool
+tìm lại từng clip trên chính file đó và ghi mốc đúng tới từng khung hình.
+Render bằng engine CapCut trong trang Render thì tool tự dò sau khi xuất.
+
+Sau khi đăng YouTube: dán link vào ô "Link YouTube", bấm "Chép dòng cho
+Google Sheet", mở tab Da_Dang_Claim, bấm ô cột A của hàng trống đầu tiên
+(từ hàng 4) rồi Ctrl+V. Cột G để trống.
 
 
 RENDER VIDEO  (trang Render video)

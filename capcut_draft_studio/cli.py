@@ -9,6 +9,7 @@ hoặc dựng hàng loạt bằng script.
     python -m capcut_draft_studio.cli remotion-status
     python -m capcut_draft_studio.cli remotion-install
     python -m capcut_draft_studio.cli build --input D:/Video/Tap12 --remotion
+    python -m capcut_draft_studio.cli cid-scan --mp4 D:/Video/Tap12.mp4 --input D:/Video/Tap12
 
 Mặc định lấy ĐÚNG cấu hình đang lưu của giao diện (tool-config.json trong thư
 mục dữ liệu của app: folder KÊNH, folder CapCut Drafts, âm lượng, phụ đề, đồ họa
@@ -187,6 +188,22 @@ def cmd_remotion_install(args) -> int:
     return 0 if st.ready else 1
 
 
+def cmd_cid_scan(args) -> int:
+    """Dò mốc clip CID trên một file mp4 thành phẩm → file khai báo Da_Dang_Claim."""
+    from . import cid_clips, cid_scan
+    mp4 = Path(args.mp4)
+    if not mp4.is_file():
+        _log(f"[FAIL] Không thấy file {mp4}")
+        return 1
+    folder = Path(args.input) / "_capcut_draft_studio" if args.input else mp4.parent
+    hint = cid_clips.load_report(cid_clips.sidecar(mp4)) or \
+        cid_clips.load_report(folder / f"{cid_clips.REPORT_STEM}.json")
+    rep = cid_scan.scan_report(mp4, hint, args.pool, args.ma_tap or "", log=_log)
+    cid_clips.write_report(rep, folder, also=mp4, log=_log)
+    print(rep.tsv())
+    return 0 if rep.entries and not rep.warnings else 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="capcut_draft_studio.cli",
                                  description="CapCut Draft Studio — chạy không cần giao diện")
@@ -210,6 +227,11 @@ def main(argv=None) -> int:
         common(sub.add_parser(name))
     t = sub.add_parser("overlay-template")
     t.add_argument("--input", required=True)
+    c = sub.add_parser("cid-scan", help="Dò mốc clip CID trên file mp4 thành phẩm")
+    c.add_argument("--mp4", required=True, help="File mp4 đã xuất")
+    c.add_argument("--input", help="Folder VIDEO (để đọc / ghi file khai báo của project)")
+    c.add_argument("--pool", help="Thư mục ngách trong _CID-Pool (khi chưa có khai báo)")
+    c.add_argument("--ma-tap", dest="ma_tap", help="Ma_Tap ghi vào cột F")
     sub.add_parser("remotion-status", help="Remotion đã sẵn sàng chưa")
     sub.add_parser("remotion-install", help="Cài Remotion (cần Node.js 18+)")
     args = ap.parse_args(argv)
@@ -217,11 +239,15 @@ def main(argv=None) -> int:
           "overlay-template": cmd_overlay_template,
           "overlay-preview": cmd_overlay_preview,
           "remotion-status": cmd_remotion_status,
-          "remotion-install": cmd_remotion_install}[args.cmd]
+          "remotion-install": cmd_remotion_install,
+          "cid-scan": cmd_cid_scan}[args.cmd]
     from .media import BuildError
     try:
         return fn(args)
     except BuildError as e:
+        _log(f"[FAIL] {e}")
+        return 1
+    except RuntimeError as e:          # ScanError, RenderError (thiếu ffmpeg…)
         _log(f"[FAIL] {e}")
         return 1
 

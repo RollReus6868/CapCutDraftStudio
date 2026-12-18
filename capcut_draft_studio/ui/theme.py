@@ -160,12 +160,14 @@ SECTION_COLORS = {
     "render":    {"dark": "#fb923c", "light": "#ea580c"},   # orange
     "presets":   {"dark": "#34d399", "light": "#059669"},   # emerald
     "guide":     {"dark": "#22d3ee", "light": "#0891b2"},   # cyan
+    "cid":       {"dark": "#f472b6", "light": "#db2777"},   # pink
 }
 
 #: icon lucide của từng trang
 SECTION_ICONS = {
     "dashboard": "layout-dashboard", "settings": "sliders-horizontal",
     "render": "clapperboard", "presets": "bookmark", "guide": "book-open",
+    "cid": "shield-check",
 }
 
 #: màu của từng chế độ dựng cảnh

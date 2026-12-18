@@ -442,6 +442,8 @@ class Renderer:
         self.work = job.out_path.parent / f".{job.out_path.stem}-tmp"
         #: đồ họa chữ (0.6.0) — điền ở run() trước khi dựng cảnh
         self._ovl: list = []
+        #: lịch clip CID (0.9.0) — điền ở run() sau _wrap_parts (cần độ dài nhạc CID đuôi)
+        self._cidp = None
         self._t0 = 0.0
         self._done_weight = 0.0
         self._proc: subprocess.Popen | None = None
@@ -939,6 +941,23 @@ class Renderer:
             vchain.append(f"{cur}subtitles=filename='{ass_escape(Path(self.job.srt_path))}'"
                           f":force_style='{subtitle_force_style(s, h)}'[vsub]")
             cur = "[vsub]"
+        # clip CID (0.9.0): phủ TRÊN CÙNG (trên cả phụ đề, logo, đồ họa chữ) và tràn
+        # khung, nên trong lúc clip hiện mọi lớp phủ khác đều bị che hết. Tiếng của
+        # clip không bao giờ được map → tắt tiếng hoàn toàn. Thời điểm theo trục video
+        # chính (main_start), clip không bao giờ nằm vắt qua quảng cáo.
+        cidp = getattr(self, "_cidp", None)
+        for k, c in enumerate(cidp.clips if cidp else ()):
+            args += ["-t", f"{c.length:.3f}", "-i", str(c.path)]
+            m = float(c.main_start)
+            vchain.append(f"[{extra_index}:v]trim=duration={c.length:.3f},"
+                          f"setpts=PTS-STARTPTS+{m:.4f}/TB,"
+                          f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                          f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
+                          f"fps={self.fps}[cid{k}]")
+            vchain.append(f"{cur}[cid{k}]overlay=x=0:y=0:eof_action=pass"
+                          f":enable='between(t,{m:.4f},{m + c.length:.4f})'[vcid{k}]")
+            cur = f"[vcid{k}]"
+            extra_index += 1
         vchain.append(f"{cur}format=yuv420p[vout]")
         chain = ";".join(vchain)
         amap = "0:a?"
@@ -1087,6 +1106,14 @@ class Renderer:
             # đọc intro/outro/quảng cáo TRƯỚC khi render cảnh: file hỏng hay số cảnh
             # quảng cáo sai thì báo ngay, không phải đợi render xong cả video
             wrap = self._wrap_parts()
+            from . import cid_clips
+            if cid_clips.enabled(self.s):
+                tail = sum(d for lbl, _, d in wrap if lbl == "cid")
+                try:
+                    self._cidp = cid_clips.make_plan(self.s, job.plan, self.log, tail_len=tail)
+                except cid_clips.CidError as e:
+                    raise RenderError(str(e)) from e
+                cid_clips.log_plan(self._cidp, self.log, "[RENDER]")
             # đồ họa chữ: vẽ PNG đúng cỡ khung xuất (không phải cỡ project)
             from . import overlays
             self._ovl = overlays.prepare(self.s, job.plan, self.work / "overlays", self.log,
@@ -1121,6 +1148,15 @@ class Renderer:
         job.status = "done"
         job.percent = 100.0
         job.eta_sec = 0.0
+        if self._cidp:
+            from . import cid_clips
+            rep = cid_clips.report_from_plan(self._cidp, "render", cid_clips.ma_tap_of(self.s),
+                                            mp4=str(job.out_path))
+            try:
+                cid_clips.write_report(rep, cid_clips.report_dir(self.s), also=job.out_path,
+                                       log=self.log)
+            except OSError as e:
+                self.log(f"[WARN] Không ghi được file khai báo CID: {e}")
         self.log(f"[SUCCESS] Render xong sau {self._fmt(time.time() - self._t0)}: {job.out_path}")
         return job.out_path
 

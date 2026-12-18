@@ -11,7 +11,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-from .. import capcut_export, render, updater
+from .. import capcut_export, cid_clips, render, updater
 from ..capcut_engine import build
 from ..config import (detect_capcut_drafts, load_channel_settings, load_json,
                       save_channel_settings, save_json)
@@ -26,12 +26,13 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 
 NAV = [
     ("dashboard", "Tổng quan"),
     ("settings", "Cài đặt"),
     ("render", "Render video"),
+    ("cid", "Claim CID"),
     ("presets", "Preset kênh"),
     ("guide", "Hướng dẫn"),
 ]
@@ -182,6 +183,9 @@ STR_DEFAULTS = {
     "overlay_quote_lead": 0.75,
     # --- 0.8.0 ---
     "overlay_pack": "file",
+    # --- 0.9.0: clip CID ---
+    "cid_pool_dir": "", "cid_clip_count": 3, "cid_clip_min": 8, "cid_clip_max": 15,
+    "cid_ma_tap": "",
 }
 
 #: Ô tích ở thẻ "Chức năng" của trang Tổng quan
@@ -209,6 +213,7 @@ OTHER_BOOLS = {
     "overlay_sync": True,
     "enable_remotion": False,
     "overlay_avoid_overlap": True,
+    "enable_cid_clips": False,
 }
 
 PERSIST_KEYS = list(STR_DEFAULTS.keys())
@@ -445,6 +450,7 @@ class App:
         pages.build_dashboard(self)
         pages.build_settings(self)
         pages.build_render(self)
+        pages.build_cid(self)
         pages.build_presets(self)
         pages.build_guide(self)
 
@@ -455,6 +461,7 @@ class App:
         "dashboard": "Chọn thư mục nguồn, bật/tắt chức năng và theo dõi nhật ký.",
         "settings": "Cảnh quay, nhạc nền, SFX, phụ đề và tinh chỉnh nâng cao — gộp một chỗ.",
         "render": "Xuất file mp4 ngay trong tool, có hàng đợi và thời gian dự kiến.",
+        "cid": "Gắn clip CID theo 6 luật vàng và lấy dòng khai báo cho tab Da_Dang_Claim.",
         "presets": "Lưu nhiều bộ cài đặt kênh và mở lại project gần đây.",
         "guide": "Cấu trúc thư mục chuẩn và quy trình sử dụng.",
     }
@@ -755,6 +762,20 @@ class App:
                                                                  float, 0.75))),
                   overlay_pack=_pack_value(d.get("overlay_pack")))
 
+        # --- clip CID (0.9.0) ---
+        cc_on = bool(d.get("enable_cid_clips", False))
+        pool = opt("cid_pool_dir")
+        if cc_on and (pool is None or not pool.is_dir()):
+            raise BuildError("Đã bật gắn clip CID nhưng chưa chọn thư mục ngách trong "
+                             "_CID-Pool hợp lệ (trang Claim CID).")
+        lo = int(self._num(d, "cid_clip_min", float, 8))
+        hi = int(self._num(d, "cid_clip_max", float, 15))
+        kw.update(enable_cid_clips=cc_on, cid_pool_dir=pool,
+                  cid_clip_count=2 if int(self._num(d, "cid_clip_count", float, 3)) < 3 else 3,
+                  cid_clip_min=min(18, max(6, min(lo, hi))),
+                  cid_clip_max=min(18, max(6, max(lo, hi))),
+                  cid_ma_tap=str(d.get("cid_ma_tap", "") or "").strip())
+
         return Settings(ip, ch, name, cap, SFX_LIBRARY, SUB_STYLES,
                         opt("logo_path"), opt("claim_path"), opt("bgm_dir"),
                         opt("subtitle_file"), **kw)
@@ -827,8 +848,17 @@ class App:
             plan = validate(s, assets, log, progress=prog, cancel=cancel,
                             collect_errors=not do_build)
             put(("scenes", (list(plan), list(getattr(plan, "errors", [])))))
+            if not do_build and cid_clips.enabled(s) and plan:
+                # KIỂM TRA: báo trước clip CID sẽ đặt ở đâu (draft thật có thể khác vài
+                # giây nếu nhạc CID đuôi được chọn bài khác)
+                try:
+                    cid_clips.log_plan(cid_clips.make_plan(s, list(plan), log), log, "[PLAN]")
+                except cid_clips.CidError as e:
+                    log(f"[ERROR] Clip CID: {e}")
             if do_build:
                 path = build(s, assets, plan, log, progress=prog, cancel=cancel)
+                if cid_clips.enabled(s):
+                    put(("cidrep", None))
                 self.recent.add(str(s.input_dir), s.draft_name, str(s.channel_dir))
                 put(("done", (f"Đã tạo draft CapCut:\n\n{path}\n\n"
                               "Mở CapCut Desktop để chỉnh sửa tiếp, hoặc sang trang "
@@ -945,11 +975,27 @@ class App:
                 log(f"[RENDER] Dựng lại draft '{s.draft_name}' trước khi nhờ CapCut xuất…")
                 build(s, assets, plan, log, cancel=cancel)
             on_prog(5.0, 0.0)
-            return capcut_export.export(
+            result = capcut_export.export(
                 s.draft_name, out,
                 res="" if s.render_res == "source" else str(s.render_res),
                 fps=s.render_fps or s.fps, log=log, cancel=cancel,
                 restart_capcut=True)
+            if cid_clips.enabled(s):
+                # mốc CID phải lấy trên CHÍNH file mp4 đã xuất → dò lại ngay
+                try:
+                    from .. import cid_scan
+                    hint = cid_clips.load_report(cid_clips.report_dir(s) /
+                                                 f"{cid_clips.REPORT_STEM}.json")
+                    rep = cid_scan.scan_report(Path(result), hint, s.cid_pool_dir,
+                                               cid_clips.ma_tap_of(s), log=log, cancel=cancel)
+                    cid_clips.write_report(rep, cid_clips.report_dir(s), also=Path(result),
+                                           log=log)
+                    self.q.put(("cidrep", None))
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    log(f"[WARN] Không dò được mốc clip CID trên file mp4: {e}")
+            return result
 
         srt = None
         if s.enable_subtitles and s.subtitle_source != "off" and s.render_burn_subs:
@@ -961,6 +1007,8 @@ class App:
         render.Renderer(job, log=log,
                         progress=lambda phase, pct, eta: on_prog(pct, eta),
                         cancel=cancel).run()
+        if cid_clips.enabled(s):
+            self.q.put(("cidrep", None))
         return out
 
     def diagnose_capcut(self):
@@ -1102,6 +1150,10 @@ class App:
                 elif kind == "done":
                     ok = item[2] if len(item) > 2 else True
                     self.finish(payload, ok)
+                elif kind == "cidrep":
+                    pages.refresh_cid(self, payload)
+                elif kind == "cid_done":
+                    pages.cid_scan_done(self, payload)
                 elif kind == "remotion":
                     if hasattr(self, "remotion_status"):
                         self.remotion_status.set(payload)

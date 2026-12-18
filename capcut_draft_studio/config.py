@@ -45,6 +45,8 @@ DEFAULT_CHANNEL_KEYS = {
     "overlay_quote_lead",
     # --- thêm từ 0.8.0 ---
     "overlay_pack",
+    # --- thêm từ 0.9.0 (clip CID: mỗi kênh một ngách) ---
+    "enable_cid_clips", "cid_pool_dir", "cid_clip_count", "cid_clip_min", "cid_clip_max",
 }
 
 def load_json(path: Path, default):

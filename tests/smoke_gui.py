@@ -81,6 +81,18 @@ def main() -> int:
     pages.refresh_queue(app)
     pages.update_render_progress(app, "tap-02", 38.0, 412.0)
 
+    # khai báo CID giả (0.9.0)
+    from capcut_draft_studio import cid_clips
+    rep = cid_clips.Report([
+        cid_clips.Entry("CS00960 (394) - Exploring the majestic Cologne Cathedral", 972, 983),
+        cid_clips.Entry("CS00536 (333) - People walk past the White House on a sunny day",
+                        2080, 2090),
+        cid_clips.Entry("CS00862 (1107) - Panoramic view of misty mountains from a high cliff",
+                        2968, 2983)], 3720.0, "mp4", "EP001", mp4="D:/Videos/_render/tap-01.mp4",
+        created="2026-12-18 21:05", warnings=["Ví dụ cảnh báo: clip đặt quá sát nhau."])
+    app.boolvars["enable_cid_clips"].set(True)
+    pages.refresh_cid(app, rep)
+
     failures: list[str] = []
     for theme in ("dark", "light"):
         app.theme.apply(theme)

@@ -16,7 +16,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 APP_NAME = "CapCut Draft Studio"
 BUNDLE_ID = "com.leo.capcutdraftstudio"
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 ROOT = Path(SPECPATH)
 IS_MAC = sys.platform == "darwin"
@@ -54,6 +54,7 @@ hiddenimports = [
     "capcut_draft_studio.motion", "capcut_draft_studio.overlay_draw",
     "capcut_draft_studio.capcut_export",
     "capcut_draft_studio.cli", "capcut_draft_studio.overlays", "capcut_draft_studio.speech",
+    "capcut_draft_studio.cid_clips", "capcut_draft_studio.cid_scan",
     "capcut_draft_studio.ui.app", "capcut_draft_studio.ui.pages",
     "capcut_draft_studio.ui.theme", "capcut_draft_studio.ui.widgets",
 ]

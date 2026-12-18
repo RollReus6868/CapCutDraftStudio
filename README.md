@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.8.0
+# CapCut Draft Studio 0.9.0
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,28 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.9.0
+
+- **Gắn clip CID (Claim ID) cho kênh CID** — trang mới **Claim CID**. Bật "Gắn clip CID
+  vào video", chọn thư mục ngách của kênh trong `_CID-Pool/` (mỗi kênh một ngách). Mỗi lần
+  TẠO PROJECT tool chọn 2–3 clip KHÁC NHAU và đặt theo đúng 6 luật vàng: mỗi đoạn dài số
+  giây chẵn (mặc định 8–15 giây, chỉnh được 6–18), bắt đầu tròn giây; không nằm trong 15%
+  đầu / 15% cuối video, rải đều, hai clip cách nhau ít nhất 30 giây, không đè intro,
+  quảng cáo, outro; tràn màn hình, tốc độ gốc, không lật / đổi màu / hiệu ứng / chuyển
+  cảnh; **tắt tiếng clip** (giọng đọc và nhạc nền vẫn chạy); **phụ đề, đồ họa chữ, logo,
+  claim tắt** trong lúc clip hiện. Clip không phải 16:9 bị bỏ qua. Trong CapCut clip nằm
+  trên track `cid_clip`. Áp cho cả draft CapCut lẫn file mp4 render bằng ffmpeg.
+- **Khai báo sẵn cho tab Da_Dang_Claim**: trang Claim CID hiện Title Clip CID (đúng tên
+  file), Start, End, Ma_Tap; nút **Chép dòng cho Google Sheet** chép đủ 6 cột A–F (kèm
+  link YouTube nếu đã dán) để Ctrl+V từ ô cột A. Mốc ghi `MM:SS` khi video dưới 60 phút,
+  `HH:MM:SS` khi từ 60 phút trở lên. File cũng nằm ở
+  `_capcut_draft_studio/cid-khai-bao.csv`.
+- **Dò mốc trên file MP4**: xuất bằng CapCut mà có sửa timeline thì bấm "Dò mốc trên file
+  MP4…" — tool tìm lại từng clip trên chính file đã xuất (so khung hình với clip gốc) và
+  ghi mốc đúng tới từng khung hình, kèm cảnh báo nếu file vi phạm luật nào. Engine CapCut
+  ở trang Render tự dò sau khi xuất. Dòng lệnh: `cli cid-scan --mp4 … --input …`.
+- Tắt "Gắn clip CID" thì draft và file mp4 giống hệt 0.8.0.
 
 ## Mới ở 0.8.0
 

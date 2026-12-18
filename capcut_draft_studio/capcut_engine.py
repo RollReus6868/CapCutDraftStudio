@@ -2,7 +2,7 @@ from __future__ import annotations
 import json, math, os, random, shutil, time
 from dataclasses import replace
 from pathlib import Path
-from . import animations, inserts, motion, overlays
+from . import animations, cid_clips, inserts, motion, overlays
 from .models import Settings, Assets, ScenePlan, LogFn
 from .media import BuildError, media_duration_sec, natural_key, _check, _noop_progress
 from .subtitles import build_srt
@@ -257,7 +257,8 @@ def clip_placement(cc, box, size):
     return cc.ClipSettings(transform_x=(cx-W/2.0)/(W/2.0),transform_y=(H/2.0-cy)/(H/2.0),
                            scale_x=1.0/fit,scale_y=1.0/fit)
 
-def add_overlays(script, cc, pls, tmap, log: LogFn=print, size: tuple[int,int]=(1920,1080)) -> int:
+def add_overlays(script, cc, pls, tmap, log: LogFn=print, size: tuple[int,int]=(1920,1080),
+                 holes=()) -> int:
     """Đặt các ảnh đồ họa chữ lên track chu_* — KHÔNG BAO GIỜ ném SegmentOverlap.
 
     * thời gian tính bằng micro giây nguyên, làm tròn từng đầu mút (overlays.us_span),
@@ -265,6 +266,7 @@ def add_overlays(script, cc, pls, tmap, log: LogFn=print, size: tuple[int,int]=(
     * tự giữ sổ các khoảng đã đặt trên từng track: đoạn mới chồng lên đoạn cũ
       ≤ OVERLAY_TRIM_US thì cắt bớt đầu cho khít, chồng nhiều hơn thì chuyển
       sang track kế tiếp cùng lớp (mở thêm track khi cần) và ghi cảnh báo.
+    `holes` (0.9.0) = khoảng clip CID trên timeline: đồ họa tắt trong lúc đó.
     Trả về số đoạn đã đặt."""
     used: dict[str,list[tuple[int,int]]]={}
     moved: set[int]=set(); n=0
@@ -282,6 +284,7 @@ def add_overlays(script, cc, pls, tmap, log: LogFn=print, size: tuple[int,int]=(
 
     for pl in pls:
         pieces=tmap.split(pl.start,pl.length)
+        if holes:pieces=cid_clips.cut_pieces(pieces,holes)
         for k,pc in enumerate(pieces):
             s0,e0=overlays.us_span(pc.start,pc.length)
             if e0-s0<1000:continue          # mẩu < 1 ms: bỏ
@@ -315,6 +318,7 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
           progress=None, cancel=None) -> Path:
     progress = progress or _noop_progress
     if not plan:raise BuildError("Plan rỗng")
+    plan0=list(plan)      # trục video CHÍNH (chưa có intro) — cho lịch clip CID
     # Intro: đẩy toàn bộ timeline lùi lại đúng bằng độ dài intro. Outro: nối sau cảnh cuối.
     # Intro có thể là ảnh (đứng yên intro_img_dur giây) hoặc video.
     intro,outro=s.intro_file(),s.outro_file()
@@ -328,6 +332,20 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
     # trục TIMELINE. Cảnh sau quảng cáo lùi lại cả hình lẫn giọng nên vẫn khớp nhau.
     tmap,ad,ad_len=ad_timemap(s,plan)
     cplan=plan; plan=inserts.shift_plan(cplan,tmap)
+    # Nhạc CID đuôi chọn sớm (0.9.0): độ dài của nó quyết định độ dài video, mà vị trí
+    # clip CID (tránh 15% đầu/cuối) cần biết độ dài video.
+    cid=pick_cid(s)
+    placed=[it for it in a.sfx_items if s.sfx_roles.get(it["name"])=="placed"]
+    muted=[it for it in a.sfx_items if s.sfx_roles.get(it["name"])=="muted"]
+    cidp=None
+    if cid_clips.enabled(s):
+        try:
+            cidp=cid_clips.make_plan(s,plan0,log,tail_len=audio_len(cid) if cid else 0.0,
+                                     tail_extra_max=(1.0+2.2*len(muted)) if muted else 0.0)
+        except cid_clips.CidError as e:
+            raise BuildError(str(e)) from e
+        cid_clips.log_plan(cidp,log)
+    holes=cidp.holes() if cidp else []
     ad_after={b.after_scene for b in tmap.breaks}
     # thời điểm đặt quảng cáo trên timeline, theo số cảnh đứng ngay trước nó
     ad_slot={b.after_scene:(tl,b.length) for tl,b in tmap.timeline_breaks()}
@@ -345,8 +363,6 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
     # TRÊN (sát video). 0.5.5 làm ngược nên nhạc nền nằm trên giọng đọc. Nay:
     # giọng đọc (0) → SFX (0) → nhạc nền (1) → kho SFX tắt tiếng (2).
     if s.enable_voice:script.add_track(cc.TrackType.audio,"voice",relative_index=0)
-    placed=[it for it in a.sfx_items if s.sfx_roles.get(it["name"])=="placed"]
-    muted=[it for it in a.sfx_items if s.sfx_roles.get(it["name"])=="muted"]
     if placed:script.add_track(cc.TrackType.audio,"sfx",relative_index=0)
     if s.enable_bgm and a.bgm_files:
         script.add_track(cc.TrackType.audio,"bgm_a",relative_index=BGM_LAYER)
@@ -360,7 +376,9 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
 
     def put_overlay(track: str, path: Path, start: float, length: float, cs=None):
         """Ảnh phủ (claim/logo/QR) đặt theo trục nội dung — bị quảng cáo cắt đôi."""
-        for pc in tmap.split(start,length):
+        pieces=tmap.split(start,length)
+        if holes:pieces=cid_clips.cut_pieces(pieces,holes)
+        for pc in pieces:
             script.add_segment(cc.VideoSegment(str(path),cc.trange(_sec(pc.start),_sec(pc.length)),
                                                clip_settings=cs() if cs else None),track)
 
@@ -441,7 +459,6 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
         log("[BUILD] Logo watermark OK")
     # Nhạc CID (0.5.8): 1 bài ngẫu nhiên trong folder CID, đặt SAU điểm kết thúc
     # video (sau cảnh cuối và outro), nguyên bài. Nhạc nền trong video giữ nguyên.
-    cid=pick_cid(s)
     if cid:
         cid_start=end_all+outro_len; cid_ln=audio_len(cid)
         script.add_track(cc.TrackType.audio,"cid",relative_index=BGM_LAYER)
@@ -461,7 +478,15 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
     # trục NỘI DUNG (cplan) rồi cắt quanh quảng cáo như mọi lớp phủ khác.
     ov_dir=Path(srt_out_dir or (s.input_dir/"_capcut_draft_studio"))/"overlays"
     pls=overlays.prepare(s,cplan,ov_dir,log,cancel)
-    if pls:add_overlays(script,cc,pls,tmap,log,size=(int(s.width),int(s.height)))
+    if pls:add_overlays(script,cc,pls,tmap,log,size=(int(s.width),int(s.height)),holes=holes)
+    # Clip CID (0.9.0): track riêng trên mọi lớp hình, tràn khung (CapCut tự co clip
+    # 16:9 vừa khung 16:9), tắt tiếng, tốc độ gốc, không hiệu ứng / chuyển cảnh.
+    if cidp:
+        script.add_track(cc.TrackType.video,cid_clips.TRACK,relative_index=cid_clips.CID_LAYER)
+        for c in cidp.clips:
+            script.add_segment(cc.VideoSegment(str(c.path),cc.trange(_sec(c.start),_sec(c.length)),
+                                               source_timerange=cc.trange("0s",_sec(c.length)),
+                                               volume=0.0),cid_clips.TRACK)
     # BGM: first intro track then round-robin background with crossfades.
     # Tính trên trục NỘI DUNG; put_audio tự cắt quanh quảng cáo.
     if s.enable_bgm and a.bgm_files:
@@ -519,6 +544,9 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
     if s.enable_subtitles and s.subtitle_source!="off":
         out=srt_out_dir or (s.input_dir/"_capcut_draft_studio"); srt_path=Path(out)/"subtitles.srt"
         if build_srt(s,plan,srt_path,log):
+            if holes:
+                n_cut=cid_clips.trim_srt(srt_path,holes)
+                if n_cut:log(f"[BUILD] Phụ đề tắt trong lúc clip CID hiện ({n_cut} câu bị cắt)")
             script.import_srt(str(srt_path),track_name="subtitles",clip_settings=cc.ClipSettings(transform_y=-0.8))
     _check(cancel); progress("save", 0, 1); log("[BUILD] Đang ghi draft xuống đĩa…")
     # Lưới an toàn: mọi track theo đúng thứ tự thời gian (CapCut đọc track chính
@@ -544,5 +572,9 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
             try:inject_subtitle_style(draft_path,final_style,log)
             except Exception as e:log(f"[WARN] Inject subtitle style lỗi: {e}")
     if s.register_root_meta:register_root_meta(draft_path,log)
+    if cidp:
+        rep=cid_clips.report_from_plan(cidp,"draft",cid_clips.ma_tap_of(s))
+        try:cid_clips.write_report(rep,Path(srt_out_dir or cid_clips.report_dir(s)),log=log)
+        except OSError as e:log(f"[WARN] Không ghi được file khai báo CID: {e}")
     log(f"[SUCCESS] Draft '{s.draft_name}' đã ghi: {draft_path}")
     return draft_path
