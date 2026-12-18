@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -182,6 +182,9 @@ STR_DEFAULTS = {
     "overlay_quote_lead": 0.75,
     # --- 0.8.0 ---
     "overlay_pack": "file",
+    # --- 0.9.0: nhạc & âm thanh theo file ---
+    "sound_file": "", "sound_music_dir": "", "sound_sfx_dir": "",
+    "sound_music_vol": 0.18, "sound_sfx_vol": 1.0, "sound_crossfade": 2.0,
 }
 
 #: Ô tích ở thẻ "Chức năng" của trang Tổng quan
@@ -209,6 +212,8 @@ OTHER_BOOLS = {
     "overlay_sync": True,
     "enable_remotion": False,
     "overlay_avoid_overlap": True,
+    "enable_sound_plan": False,
+    "sound_apply_gaps": True,
 }
 
 PERSIST_KEYS = list(STR_DEFAULTS.keys())
@@ -754,6 +759,28 @@ class App:
                   overlay_quote_lead=min(2.0, max(0.0, self._num(d, "overlay_quote_lead",
                                                                  float, 0.75))),
                   overlay_pack=_pack_value(d.get("overlay_pack")))
+
+        # --- nhạc & âm thanh theo file (0.9.0) ---
+        snd_file = opt("sound_file")
+        if snd_file is not None and not snd_file.is_file():
+            raise BuildError("File âm thanh đã chọn không tồn tại (Cài đặt → Nâng cao → "
+                             "Nhạc & âm thanh theo file). Xoá ô đó để tool tự tìm file "
+                             "*_am_thanh.xlsx trong folder VIDEO.")
+        for key, label in (("sound_music_dir", "nhạc theo chặng"),
+                           ("sound_sfx_dir", "hiệu ứng âm thanh")):
+            folder = opt(key)
+            if folder is not None and not folder.is_dir():
+                raise BuildError(f"Folder {label} đã chọn không tồn tại (Cài đặt → Nâng cao → "
+                                 "Nhạc & âm thanh theo file). Xoá ô đó để tool tự tìm.")
+        kw.update(enable_sound_plan=bool(d.get("enable_sound_plan", False)),
+                  sound_file=snd_file, sound_music_dir=opt("sound_music_dir"),
+                  sound_sfx_dir=opt("sound_sfx_dir"),
+                  sound_music_vol=min(2.0, max(0.0, self._num(d, "sound_music_vol",
+                                                              float, 0.18))),
+                  sound_sfx_vol=min(3.0, max(0.0, self._num(d, "sound_sfx_vol", float, 1.0))),
+                  sound_crossfade=min(6.0, max(0.0, self._num(d, "sound_crossfade",
+                                                              float, 2.0))),
+                  sound_apply_gaps=bool(d.get("sound_apply_gaps", True)))
 
         return Settings(ip, ch, name, cap, SFX_LIBRARY, SUB_STYLES,
                         opt("logo_path"), opt("claim_path"), opt("bgm_dir"),

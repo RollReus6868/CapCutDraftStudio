@@ -370,7 +370,7 @@ def fill_scene_table(app, plan, errors):
                 f"{p.speed:.2f}×" if p.mode in ("SLOW", "SPEEDUP") else "1.00×",
                 _fmt_dur(p.start),
                 _scene_note(p) + (" · ▶ chèn quảng cáo sau cảnh này" if p.number in ads else "")
-                + _overlay_note(plan, p.number),
+                + _overlay_note(plan, p.number) + _sound_note(plan, p.number),
             ),
         })
     for e in errors:
@@ -396,6 +396,11 @@ def fill_scene_table(app, plan, errors):
 def _overlay_note(plan, number: int) -> str:
     kinds = (getattr(plan, "overlays", None) or {}).get(number)
     return f" · ✎ chữ: {', '.join(kinds)}" if kinds else ""
+
+
+def _sound_note(plan, number: int) -> str:
+    kinds = (getattr(plan, "sounds", None) or {}).get(number)
+    return f" · ♪ {', '.join(kinds)}" if kinds else ""
 
 
 def _gap_cell(p) -> str:
@@ -976,6 +981,54 @@ def _load_excel(app):
 # --------------------------------------------------------------------------- #
 # 2e. Nâng cao
 # --------------------------------------------------------------------------- #
+def build_sound_card(app, host, th, row: int):
+    """0.9.0: nhạc từng chặng + hiệu ứng âm thanh + khoảng nghỉ theo file *_am_thanh.xlsx."""
+    card = Card(host, th, "Nhạc & âm thanh theo file",
+                "Dùng file *_am_thanh.xlsx trong folder VIDEO (skill chia kịch bản xuất ở chế "
+                "độ chỉ ảnh): mỗi bài nhạc 001, 002… bắt đầu đúng cảnh đầu chặng, nối / lặng "
+                "/ ngắt nhạc theo file, hiệu ứng và tiếng nền đặt đúng cảnh, cột nghỉ áp vào "
+                "khoảng nghỉ. Nhạc theo chặng thay nhạc nền của kênh. Áp cho cả draft CapCut "
+                "lẫn file mp4.",
+                accent="bgm", icon="♫")
+    card.grid_in(row=row, column=0, sticky="ew", pady=(0, 16))
+    card.columnconfigure(0, weight=1)
+    card.columnconfigure(1, weight=1)
+    top = ttk.Frame(card, style="Surface.TFrame")
+    top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+    ttk.Checkbutton(top, text="Bật nhạc & âm thanh theo file",
+                    variable=app.boolvars["enable_sound_plan"]).pack(side="left", padx=(0, 18))
+    ttk.Checkbutton(top, text="Áp cột nghỉ của file vào khoảng nghỉ",
+                    variable=app.boolvars["sound_apply_gaps"]).pack(side="left")
+    PathPicker(card, th, "File âm thanh (để trống = tự tìm *_am_thanh.xlsx trong folder VIDEO)",
+               app.vars["sound_file"], "file",
+               filetypes=[("Excel", "*.xlsx *.xlsm"), ("Tất cả", "*.*")],
+               on_change=lambda *_: app.boolvars["enable_sound_plan"].set(True)).grid(
+        row=1, column=0, columnspan=2, sticky="ew", pady=(0, 14))
+    PathPicker(card, th, "Folder nhạc từng chặng (trống = folder Music trong folder VIDEO)",
+               app.vars["sound_music_dir"], "dir").grid(
+        row=2, column=0, sticky="ew", padx=(0, 16))
+    PathPicker(card, th, "Folder hiệu ứng (trống = SFX trong folder VIDEO / KÊNH)",
+               app.vars["sound_sfx_dir"], "dir").grid(row=2, column=1, sticky="ew")
+    SliderField(card, th, "Âm lượng nhạc từng chặng", app.vars["sound_music_vol"],
+                from_=0.0, to=1.0, step=0.01, decimals=2, unit="hệ số",
+                hint="Mặc định 0.18 (như nhạc nền thân bài)").grid(
+        row=3, column=0, sticky="ew", padx=(0, 16), pady=(14, 0))
+    SliderField(card, th, "Âm lượng hiệu ứng", app.vars["sound_sfx_vol"],
+                from_=0.0, to=2.0, step=0.05, decimals=2, unit="hệ số",
+                hint="Nhân với mức trong file: nhẹ 0.35 · vừa 0.6 · rõ 0.9").grid(
+        row=3, column=1, sticky="ew", pady=(14, 0))
+    SliderField(card, th, "Nối nhạc chồng mờ", app.vars["sound_crossfade"],
+                from_=0.0, to=6.0, step=0.5, decimals=1, unit="giây",
+                hint="Dòng NOI_NHAC: hai bài chồng mờ vào nhau. Mặc định 2").grid(
+        row=4, column=0, sticky="ew", padx=(0, 16), pady=(14, 0))
+    ttk.Label(card, text="Tên file nhạc có số bài (001.mp3, 002.mp3…) — đúng thứ tự dòng trong "
+                         "file nhạc flowmusic. Hiệu ứng tìm theo cột tu_khoa: đặt tên file chứa "
+                         "các chữ đó (vd \"deep cinematic boom.mp3\"). Thiếu file nào thì KIỂM "
+                         "TRA báo, chỗ đó để trống.",
+              style="SurfaceDim.TLabel", wraplength=440, justify="left").grid(
+        row=4, column=1, sticky="nw", pady=(14, 0))
+
+
 def build_advanced(app, page):
     page.columnconfigure(0, weight=1)
     page.rowconfigure(0, weight=1)
@@ -1022,8 +1075,10 @@ def build_advanced(app, page):
               style="SurfaceDim.TLabel", wraplength=880, justify="left").grid(
         row=2, column=0, columnspan=2, sticky="w", pady=(16, 0))
 
+    build_sound_card(app, host, th, row=1)
+
     over = Card(host, th, "Asset thay thế", "Để trống sẽ dùng asset trong folder kênh.")
-    over.grid_in(row=1, column=0, sticky="ew", pady=(0, 16))
+    over.grid_in(row=2, column=0, sticky="ew", pady=(0, 16))
     over.columnconfigure(0, weight=1)
     over.columnconfigure(1, weight=1)
     img_types = [("Ảnh", "*.png *.jpg *.jpeg *.webp"), ("Tất cả", "*.*")]
@@ -1045,7 +1100,7 @@ def build_advanced(app, page):
               "của file. Intro có thể là video hoặc ảnh (ảnh đứng yên số giây bên dưới). "
               "Áp cho cả draft CapCut lẫn file mp4 render ra.",
               accent="render", icon="▶")
-    io.grid_in(row=2, column=0, sticky="ew", pady=(0, 16))
+    io.grid_in(row=3, column=0, sticky="ew", pady=(0, 16))
     io.columnconfigure(0, weight=1)
     io.columnconfigure(1, weight=1)
     for col, (part, label) in enumerate((("intro", "intro"), ("outro", "outro"))):
@@ -1070,7 +1125,7 @@ def build_advanced(app, page):
               "hình lẫn giọng đọc nên giọng vẫn khớp đúng cảnh; phụ đề lùi theo. Nhạc nền "
               "và logo tạm dừng trong lúc quảng cáo phát rồi chạy tiếp. Áp cho cả draft "
               "CapCut lẫn file mp4.", accent="presets", icon="film")
-    ad.grid_in(row=3, column=0, sticky="ew", pady=(0, 16))
+    ad.grid_in(row=4, column=0, sticky="ew", pady=(0, 16))
     ad.columnconfigure(0, weight=1)
     ttk.Checkbutton(ad, text="Chèn video quảng cáo", variable=app.boolvars["enable_ad"]).grid(
         row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
@@ -1085,7 +1140,7 @@ def build_advanced(app, page):
               "Ảnh mã QR đặt ở góc dưới bên phải, hiện từ đầu video và dài bằng video "
               "intro (không có intro thì dùng số giây bên dưới).", accent="dashboard",
               icon="▣")
-    qr.grid_in(row=4, column=0, sticky="ew", pady=(0, 16))
+    qr.grid_in(row=5, column=0, sticky="ew", pady=(0, 16))
     qr.columnconfigure(0, weight=1)
     ttk.Checkbutton(qr, text="Chèn mã QR", variable=app.boolvars["enable_qr"]).grid(
         row=0, column=0, sticky="w", pady=(0, 8))
@@ -1105,7 +1160,7 @@ def build_advanced(app, page):
                "Mỗi lần dựng, tool chọn NGẪU NHIÊN 1 bài trong folder này và đặt SAU điểm "
                "kết thúc video (sau cảnh cuối / outro). Nhạc nền trong video giữ nguyên.",
                accent="bgm", icon="♫")
-    cid.grid_in(row=5, column=0, sticky="ew", pady=(0, 16))
+    cid.grid_in(row=6, column=0, sticky="ew", pady=(0, 16))
     cid.columnconfigure(0, weight=1)
     ttk.Checkbutton(cid, text="Chèn nhạc CID", variable=app.boolvars["enable_cid"]).grid(
         row=0, column=0, sticky="w", pady=(0, 8))
@@ -1121,7 +1176,7 @@ def build_advanced(app, page):
     audio = Card(host, th, "Âm lượng", "Hệ số nhân so với âm lượng gốc của file. "
                  "\"Nhạc nền\" áp cho các bài NỀN; bài được tick Intro dùng \"Intro to\" "
                  "rồi hạ về \"Intro nhỏ\".")
-    audio.grid_in(row=6, column=0, sticky="ew", pady=(0, 16))
+    audio.grid_in(row=7, column=0, sticky="ew", pady=(0, 16))
     _grid_fields(app, audio, th, [
         ("Giọng đọc", "voice_vol", "Mặc định 3.16"),
         ("Nhạc nền (thân bài)", "bgm_body_vol", "Mặc định 0.18"),
@@ -1133,7 +1188,7 @@ def build_advanced(app, page):
     ])
 
     video = Card(host, th, "Hình ảnh & chuyển cảnh")
-    video.grid_in(row=7, column=0, sticky="ew", pady=(0, 16))
+    video.grid_in(row=8, column=0, sticky="ew", pady=(0, 16))
     _grid_fields(app, video, th, [
         ("Phóng to hình/video (%)", "visual_zoom", "Mặc định 102 — lấp viền đen khi "
                                                    "ảnh/video không đúng khung"),
@@ -1143,7 +1198,7 @@ def build_advanced(app, page):
     ])
 
     logo = Card(host, th, "Vị trí logo", "Toạ độ theo hệ của CapCut: -1 đến 1.")
-    logo.grid_in(row=8, column=0, sticky="ew", pady=(0, 16))
+    logo.grid_in(row=9, column=0, sticky="ew", pady=(0, 16))
     _grid_fields(app, logo, th, [
         ("Logo X", "logo_x", "Dương = sang phải"),
         ("Logo Y", "logo_y", "Âm = xuống dưới"),
@@ -1151,7 +1206,7 @@ def build_advanced(app, page):
     ])
 
     note = Card(host, th, "Cập nhật & bảo mật")
-    note.grid_in(row=9, column=0, sticky="ew")
+    note.grid_in(row=10, column=0, sticky="ew")
     note.columnconfigure(0, weight=1)
     ttk.Label(note, text="Tool kiểm tra bản mới trên GitHub Releases. File cài đặt tải về "
                          "chỉ được chạy khi mã SHA-256 khớp đúng bảng băm công bố kèm bản "
@@ -1640,6 +1695,39 @@ nhật ký. Đặt "Nghỉ đủ" về 0.00 là nối liền hết như các b�
 
 Lưu ý: khoảng nghỉ làm mỗi cảnh dài thêm, nên một video vốn vừa khít có
 thể phải làm chậm hơn một chút, hoặc chuyển sang dùng ảnh.
+
+
+NHẠC & ÂM THANH THEO FILE  (Cài đặt → Nâng cao, từ 0.9.0)
+
+Dùng cho video chỉ làm ảnh: skill chia kịch bản xuất thêm file
+<tên>_am_thanh.xlsx. Đặt file đó vào folder VIDEO, các bài nhạc tạo từ
+flowmusic vào folder Music nằm trong folder VIDEO (tên có số bài:
+001.mp3, 002.mp3…), các file hiệu ứng vào folder SFX trong folder VIDEO
+hoặc folder SFX của kênh, rồi
+tích "Bật nhạc & âm thanh theo file". Tool sẽ:
+
+  - đặt mỗi bài nhạc bắt đầu đúng cảnh đầu chặng của nó (thay nhạc nền
+    của kênh). Chặng lấy từ sheet NHAC, không có thì mỗi dòng NOI_NHAC /
+    LANG_NHAC / NGAT_NHAC mở một chặng mới;
+  - NOI_NHAC: hai bài chồng mờ vào nhau (ô "Nối nhạc chồng mờ");
+    LANG_NHAC: bài trước mờ hết đúng ranh giới; NGAT_NHAC: bài trước dừng
+    gọn ngay sau giọng đọc, lặng một nhịp, bài sau vào ở cảnh mới;
+  - bài ngắn hơn chặng thì tự lặp, dài hơn thì cắt và mờ dần;
+  - đặt hiệu ứng (CHUYEN, NHAN, DAN, SFX) ở đầu cảnh (vi_tri dau) hoặc
+    trong khoảng nghỉ sau lời đọc (cuoi); DAN kết thúc đúng lúc cảnh sau
+    bắt đầu; NEN lặp tiếng nền từ cảnh scene tới cảnh until;
+  - âm lượng theo cột muc: nhẹ 0.35 · vừa 0.6 · rõ 0.9 (nhân với ô "Âm
+    lượng hiệu ứng");
+  - cột nghi thành khoảng nghỉ sau cảnh đó; riêng dòng nối / ngắt nhạc
+    áp cho cảnh NGAY TRƯỚC (khoảng lặng nằm đúng chỗ đổi nhạc). Mức bạn
+    nhấp đúp đặt tay ở tab Cảnh quay vẫn thắng.
+
+Hiệu ứng được tìm theo cột tu_khoa: tên file (hoặc tên folder chứa nó)
+có đủ các chữ của một cụm từ khoá thì khớp, ví dụ "deep cinematic
+boom" khớp file "Deep Cinematic Boom 01.mp3". Có cột file thì dùng
+đúng file đó. KIỂM TRA báo bài nhạc và dòng hiệu ứng chưa có file; chỗ
+thiếu để trống, không làm hỏng video. Cột Ghi chú ở tab Cảnh quay có dấu
+♪ ở cảnh có âm thanh theo file.
 
 
 ĐỒ HỌA CHỮ TRÊN HÌNH  (Cài đặt → Phụ đề → Đồ họa chữ)

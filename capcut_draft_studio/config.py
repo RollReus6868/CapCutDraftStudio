@@ -45,6 +45,9 @@ DEFAULT_CHANNEL_KEYS = {
     "overlay_quote_lead",
     # --- thêm từ 0.8.0 ---
     "overlay_pack",
+    # --- thêm từ 0.9.0 ---
+    "enable_sound_plan", "sound_sfx_dir", "sound_music_vol", "sound_sfx_vol",
+    "sound_crossfade", "sound_apply_gaps",
 }
 
 def load_json(path: Path, default):

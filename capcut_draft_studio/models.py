@@ -148,6 +148,22 @@ class Settings:
     overlay_quote_lead: float = 0.75
     #: 0.8.0: bộ giao diện đồ họa chữ — "file" = theo sheet GIAO DIEN của file đồ họa
     overlay_pack: str = "file"
+    # --- 0.9.0: nhạc theo chặng + hiệu ứng âm thanh theo file *_am_thanh.xlsx (chế độ chỉ ảnh)
+    #: Bật = đọc file âm thanh trong folder VIDEO: đặt nhạc từng chặng (thay nhạc nền),
+    #: hiệu ứng / tiếng nền theo cảnh và áp cột `nghi` vào khoảng nghỉ
+    enable_sound_plan: bool = False
+    #: Chỉ định file khác thay vì tự tìm file có chữ "am_thanh" trong folder VIDEO
+    sound_file: Path | None = None
+    #: Folder các bài nhạc theo chặng (001, 002…); trống = folder Music trong folder VIDEO
+    sound_music_dir: Path | None = None
+    #: Folder file hiệu ứng; trống = SFX trong folder VIDEO / folder KÊNH / kho SFX của tool
+    sound_sfx_dir: Path | None = None
+    sound_music_vol: float = 0.18
+    sound_sfx_vol: float = 1.0
+    #: NOI_NHAC: hai bài chồng mờ vào nhau chừng này giây
+    sound_crossfade: float = 2.0
+    #: áp cột `nghi` của file vào khoảng nghỉ sau cảnh (mức bạn đặt tay vẫn thắng)
+    sound_apply_gaps: bool = True
 
     def intro_file(self) -> Path | None:
         p = self.intro_path
