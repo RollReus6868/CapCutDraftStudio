@@ -281,7 +281,10 @@ def test_cover_scale_fills_the_frame():
     assert cid_clips.cover_scale(1440, 1080) == pytest.approx(1920 / 1440)
 
 
-def test_blur_mode_draft_keeps_whole_clip_on_blurred_background(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fit,blur", [("blur", 60), ("blur", 0), ("black", 60)])
+def test_whole_clip_modes_build_their_own_background_track(tmp_path, monkeypatch, fit, blur):
+    """0.10.2: CapCut không vẽ "Nền → Mờ" cho clip ở track phủ, nên tool tự dựng nền ở
+    track cid_nen ngay dưới clip: chính clip phóng to + hiệu ứng 模糊, hoặc ảnh đen."""
     _real_pycapcut(monkeypatch)
     pool = _project(tmp_path, 30, 6.0)
     from capcut_draft_studio.capcut_engine import build
@@ -289,27 +292,49 @@ def test_blur_mode_draft_keeps_whole_clip_on_blurred_background(tmp_path, monkey
     s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
                  capcut_drafts=tmp_path / "drafts", register_root_meta=False,
                  enable_claim=False, enable_cid_clips=True, cid_pool_dir=pool,
-                 cid_fit="blur")
+                 cid_fit=fit, cid_blur=blur)
     assets = scan_assets(s, lambda m: None)
     plan = validate(s, assets, lambda m: None)
     d = json.loads((build(s, assets, plan, lambda m: None) / "draft_content.json")
                    .read_text(encoding="utf-8"))
-    track = next(t for t in d["tracks"] if t["name"] == cid_clips.TRACK)
+    tracks = {t["name"]: t for t in d["tracks"]}
     mats = {m["id"]: m for m in d["materials"]["videos"]}
-    canv = {c["id"]: c for c in d["materials"]["canvases"]}
+    effects = {e["id"]: e for e in d["materials"].get("video_effects", [])}
+    top = _segs(tracks[cid_clips.TRACK])
+    bg = {st: x for st, _, x in _segs(tracks[cid_clips.BG_TRACK])}
+    assert not d["materials"].get("canvases")             # không dùng Nền → Mờ nữa
     odd = 0
-    for x in track["segments"]:
+    for st, du, x in top:
         m = mats[x["material_id"]]
-        assert x["clip"]["scale"] == {"x": 1.0, "y": 1.0}
-        blur = [canv[r] for r in x["extra_material_refs"] if r in canv]
+        assert x["clip"]["scale"] == {"x": 1.0, "y": 1.0}  # clip giữ trọn, ở giữa
         if cid_clips.is_16x9(m["width"], m["height"]):
-            assert not blur
+            assert st not in bg
+            continue
+        odd += 1
+        b = bg[st]
+        assert b["target_timerange"] == x["target_timerange"]
+        bm = mats[b["material_id"]]
+        fx = [effects[r] for r in b["extra_material_refs"] if r in effects]
+        if fit == "black":
+            assert bm["type"] == "photo" and "cid-nen-den" in bm["path"] and not fx
+            from PIL import Image
+            assert Image.open(bm["path"]).getextrema() == ((0, 0), (0, 0), (0, 0))
         else:
-            odd += 1
-            assert blur and blur[0]["type"] == "canvas_blur" and blur[0]["blur"] > 0
+            assert bm["path"] == m["path"] and b["volume"] == 0.0
+            k = cid_clips.cover_scale(m["width"], m["height"], 1920, 1080)
+            assert b["clip"]["scale"]["x"] == pytest.approx(k)
+            if blur:
+                assert len(fx) == 1 and fx[0]["name"] == "模糊"
+                assert fx[0]["adjust_params"][0]["value"] == pytest.approx(blur / 100)
+            else:
+                assert not fx
     assert odd
+    ri = {n: t["segments"][0]["render_index"] for n, t in tracks.items()
+          if t["type"] == "video" and t["segments"]}
+    assert ri[cid_clips.TRACK] > ri[cid_clips.BG_TRACK] > max(
+        v for n, v in ri.items() if n not in (cid_clips.TRACK, cid_clips.BG_TRACK))
     rep = cid_clips.load_report(tmp_path / "_capcut_draft_studio" / "cid-khai-bao.json")
-    assert rep.fit == "blur" and all(e.width and e.height for e in rep.entries)
+    assert rep.fit == fit and len(rep.entries) == len(top)
 
 
 def test_draft_without_cid_has_no_cid_track_or_report(tmp_path, monkeypatch):
@@ -348,7 +373,7 @@ def _volume(path: Path, start: float, dur: float) -> float:
     return float(re.search(r"max_volume: (-?[\d.]+) dB", out.stderr).group(1))
 
 
-@pytest.mark.parametrize("fit", ["fill", "blur"])
+@pytest.mark.parametrize("fit", ["fill", "blur", "black"])
 def test_render_then_scan_finds_exact_marks(tmp_path, fit):
     _project(tmp_path, 14, 6.0)
     pool = tmp_path / "pool_doc"            # chỉ clip dọc, như kho UZU
@@ -386,7 +411,9 @@ def test_render_then_scan_finds_exact_marks(tmp_path, fit):
             im = Image.open(png).convert("L")
             w, h = im.size
             for box in ((0, 0, w // 10, h), (w - w // 10, 0, w, h)):
-                assert ImageStat.Stat(im.crop(box)).mean[0] > 20
+                side = ImageStat.Stat(im.crop(box)).mean[0]
+                # lấp đầy / nền mờ: không còn dải đen; nền đen: hai bên đen
+                assert side < 3 if fit == "black" else side > 20
     # dò lại trên mp4: có khai báo → đúng chỗ; khai báo sai → dò keyframe; không có → cả ngách
     wrong = cid_clips.Report([cid_clips.Entry(e.title, e.start + 20, e.end + 20, e.path)
                               for e in rep.entries], rep.total, "draft", "EP7", fit=fit)
@@ -444,3 +471,4 @@ def test_scan_geometry_matches_how_the_clip_was_fitted(tmp_path):
     assert cid_scan.geometry(h, "fill") == ("", "") == cid_scan.geometry(h, "blur")
     assert cid_scan.geometry(v, "fill") == (cid_scan.FILL_CROP, "")
     assert cid_scan.geometry(v, "blur") == ("", "crop=ih*180/320:ih")
+    assert cid_scan.geometry(v, "black") == cid_scan.geometry(v, "blur")

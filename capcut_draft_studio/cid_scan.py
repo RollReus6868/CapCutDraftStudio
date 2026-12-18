@@ -160,8 +160,8 @@ def geometry(clip: Path, fit: str) -> tuple[str, str]:
     """(bộ lọc cho clip gốc, bộ lọc cho mp4) để hai bên so được với nhau.
 
     * fill (mặc định): mp4 hiện phần GIỮA 16:9 của clip → cắt clip gốc như vậy;
-    * blur: mp4 hiện TRỌN clip ở giữa khung, hai bên nền mờ → chỉ so dải giữa của mp4
-      (rộng = cao·w/h), clip gốc giữ nguyên."""
+    * blur / black: mp4 hiện TRỌN clip ở giữa khung, hai bên nền mờ / đen → chỉ so dải
+      giữa của mp4 (rộng = cao·w/h), clip gốc giữ nguyên."""
     try:
         info = cid_clips.probe(clip)
         w, h = info.width, info.height
@@ -169,7 +169,7 @@ def geometry(clip: Path, fit: str) -> tuple[str, str]:
         w = h = 0
     if not (w and h) or cid_clips.is_16x9(w, h):
         return "", ""
-    if fit == "blur":
+    if fit in ("blur", "black"):
         return "", f"crop=ih*{w}/{h}:ih"
     return FILL_CROP, ""
 
@@ -353,7 +353,8 @@ def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap:
     found, total = scan(mp4, first, expected, log, cancel,
                         want=None if expected else 3, fit=fit)
     # clip dọc: không biết video làm vừa khung kiểu nào → thử luôn kiểu còn lại
-    alt = "blur" if fit == "fill" else "fill"
+    # (nền mờ và nền đen cùng cách so: dải giữa của mp4)
+    alt = "fill" if fit in ("blur", "black") else "blur"
     got = {f.path for f in found}
     miss = [c for c in first if c not in got and geometry(c, fit) != geometry(c, alt)]
     if miss and (expected or len(found) < 3):

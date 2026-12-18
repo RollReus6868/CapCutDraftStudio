@@ -13,7 +13,8 @@ Khi bật, mỗi video được gắn 2–3 clip khác nhau lấy từ thư mụ
    hiện (tool đục lỗ các lớp đó). Clip KHÔNG phải 16:9 (kho UZU phần lớn là clip
    dọc 9:16) được làm vừa khung 16:9 theo `cid_fit` (0.10.1): "fill" = phóng to lấp
    đầy, cắt bớt trên–dưới (mặc định); "blur" = giữ trọn hình ở giữa, hai bên là chính
-   clip đó phóng to làm mờ — cả hai đều không có viền đen;
+   clip đó phóng to làm mờ (độ mờ `cid_blur` 0–100, 0.10.2); "black" = giữ trọn hình,
+   hai bên nền đen (0.10.2 — người dùng yêu cầu, dù luật UZU ghi "không viền đen");
 5. tắt tiếng hoàn toàn (giọng đọc và nhạc nền của video vẫn chạy);
 6. khai báo bằng đúng tên file (= tên trong Dropdown cột B của tab Da_Dang_Claim).
 
@@ -109,7 +110,32 @@ def is_16x9(w: int, h: int) -> bool:
     return w > 0 and h > 0 and abs(w / float(h) - 16.0 / 9.0) <= 0.02
 
 
-FIT_MODES = ("fill", "blur")
+FIT_MODES = ("fill", "blur", "black")
+#: track nền dưới clip CID (kiểu "blur" / "black"). CapCut chỉ vẽ "Nền → Mờ" cho clip ở
+#: track CHÍNH, nên với track phủ tool tự dựng nền: chính clip phóng to + hiệu ứng 模糊
+#: (Blur), hoặc một ảnh đen phủ kín khung.
+BG_TRACK = "cid_nen"
+BG_LAYER = CID_LAYER - 1
+DEFAULT_BLUR = 60
+
+
+def blur_strength(s) -> int:
+    try:
+        v = int(round(float(getattr(s, "cid_blur", DEFAULT_BLUR))))
+    except (TypeError, ValueError):
+        v = DEFAULT_BLUR
+    return min(100, max(0, v))
+
+
+def black_png(folder: Path, w: int = 1920, h: int = 1080) -> Path:
+    """Ảnh đen phủ kín khung (nền của kiểu "black" trong draft)."""
+    from PIL import Image
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / f"cid-nen-den-{w}x{h}.png"
+    if not p.is_file():
+        Image.new("RGB", (w, h), (0, 0, 0)).save(p)
+    return p
 
 
 def fit_mode(s) -> str:
@@ -365,10 +391,12 @@ def make_plan(s, plan_main, log: LogFn = print, *, tail_len: float | None = None
     warnings = [f"Bỏ qua clip CID {b}" for b in bad]
     n_odd = sum(1 for i in infos if not is_16x9(i.width, i.height))
     if n_odd:
-        how = ("phóng to lấp đầy khung (cắt bớt trên–dưới)" if fit_mode(s) == "fill"
-               else "đặt giữa khung, hai bên nền mờ của chính clip")
+        how = {"fill": "phóng to lấp đầy khung (cắt bớt trên–dưới)",
+               "blur": f"giữ trọn hình, hai bên nền mờ của chính clip (độ mờ "
+                       f"{blur_strength(s)}%)",
+               "black": "giữ trọn hình, hai bên nền đen"}[fit_mode(s)]
         log(f"[BUILD] {n_odd}/{len(infos)} clip CID không phải 16:9 sẽ được làm vừa khung "
-            f"16:9: {how} — không viền đen")
+            f"16:9: {how}")
     n, a, b = settings_lengths(s)
 
     off = intro_len(s)

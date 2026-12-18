@@ -1239,7 +1239,13 @@ def _grid_fields(app, card, th, specs, per_row: int = 4):
 # =========================================================================== #
 CID_COUNT_CHOICES = (("2", "2 clip mỗi video"), ("3", "3 clip mỗi video"))
 CID_FIT_CHOICES = (("fill", "Phóng to lấp đầy khung"),
-                   ("blur", "Giữ trọn hình, nền mờ"))
+                   ("blur", "Giữ trọn hình, nền mờ"),
+                   ("black", "Giữ trọn hình, nền đen"))
+CID_FIT_HINT = {
+    "fill": "Phủ kín khung, cắt bớt trên–dưới.",
+    "blur": "Clip ở giữa, hai bên là chính clip phóng to + làm mờ.",
+    "black": "Clip ở giữa, hai bên đen. Luật UZU ghi \"không viền đen\".",
+}
 
 #: Luật + quy trình kênh CID — hiện ngay trên trang Claim CID (0.10.1).
 #: Dòng VIẾT HOA HẾT = tiêu đề mục.
@@ -1251,7 +1257,9 @@ CID_RULES = """SÁU LUẬT VÀNG KHI GẮN CLIP CID (tool tự làm khi bật "G
    Tool rải đều ở giữa, cách nhau ít nhất 30 giây, không đè intro / quảng cáo / outro.
 4. Hình ảnh: tràn màn hình 16:9, KHÔNG viền đen. CẤM lật ngang/dọc, đổi màu/bộ lọc,
    chỉnh tốc độ, chèn chữ hay khung che clip. Clip dọc (9:16) được làm vừa khung
-   theo ô "Clip không phải 16:9". Phụ đề, chữ trên hình, logo tắt trong lúc clip hiện.
+   theo ô "Clip không phải 16:9": phóng to lấp đầy, giữ trọn hình + nền mờ (chỉnh được
+   độ mờ) hoặc giữ trọn hình + nền đen (lưu ý luật ghi "không viền đen").
+   Phụ đề, chữ trên hình, logo tắt trong lúc clip hiện.
 5. Âm thanh: tắt tiếng hoàn toàn (mute 100%) âm gốc của clip; giữ giọng đọc, nhạc nền.
 6. Tên clip: đúng tên file gốc (cột B tab Da_Dang_Claim có Dropdown — tên tool chép
    sang khớp nguyên văn; lỡ báo lỗi thì chọn lại từ Dropdown). KHÔNG đổi tên file trong
@@ -1354,24 +1362,41 @@ def build_cid(app):
               hint="Mã tập ở cột A tab 1 — trống = tên project").grid(
         row=1, column=3, sticky="new")
     labeled_combo(opts, th, "Clip không phải 16:9 (clip dọc…)", app.vars["cid_fit"],
-                  CID_FIT_CHOICES, fallback="fill", width=24,
-                  hint="Lấp đầy = cắt bớt trên–dưới").grid(
+                  CID_FIT_CHOICES, fallback="fill", width=24).grid(
         row=2, column=0, sticky="new", padx=(0, 16), pady=(12, 0))
+    app.cid_blur_slider = SliderField(opts, th, "Độ mờ nền", app.vars["cid_blur"],
+                                      from_=0, to=100, step=1, decimals=0, unit="%")
+    app.cid_blur_slider.grid(row=2, column=1, sticky="new", padx=(0, 16), pady=(12, 0))
+    app.cid_fit_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=480,
+                                justify="left")
+    app.cid_fit_lbl.grid(row=3, column=0, columnspan=2, sticky="nw", pady=(6, 0))
+
+    def on_fit(*_):
+        fit = str(app.vars["cid_fit"].get() or "fill")
+        app.cid_fit_lbl.configure(text=CID_FIT_HINT.get(fit, CID_FIT_HINT["fill"]))
+        try:
+            st = ["!disabled"] if fit == "blur" else ["disabled"]
+            app.cid_blur_slider.scale.state(st)
+            app.cid_blur_slider.entry.state(st)
+        except (tk.TclError, AttributeError):
+            pass
+
+    app.vars["cid_fit"].trace_add("write", on_fit)
+    on_fit()
     field_row(opts, th, "Mỗi clip dài ít nhất (giây)", app.vars["cid_clip_min"],
               hint="6–18, mặc định 8").grid(row=2, column=2, sticky="new", padx=(0, 16),
                                              pady=(12, 0))
     field_row(opts, th, "Dài nhất (giây)", app.vars["cid_clip_max"],
               hint="6–18, mặc định 15").grid(row=2, column=3, sticky="new", pady=(12, 0))
-    app.cid_pool_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=560,
+    app.cid_pool_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=480,
                                  justify="left")
-    app.cid_pool_lbl.configure(wraplength=230)
-    app.cid_pool_lbl.grid(row=2, column=1, sticky="nw", padx=(0, 16), pady=(14, 0))
+    app.cid_pool_lbl.grid(row=4, column=0, columnspan=2, sticky="nw", pady=(10, 0))
     ttk.Label(opts, text="Tool tự làm đủ 6 luật vàng (xem thẻ \"Luật & quy trình kênh CID\" "
                          "bên dưới): 2–3 clip khác nhau · số giây chẵn > 5 giây · tránh 15% đầu "
                          "/ cuối, cách nhau ≥ 30 giây · tràn khung 16:9 không viền đen · tắt "
                          "tiếng clip · tắt phụ đề, chữ, logo trong lúc clip hiện.",
               style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
-        row=3, column=0, columnspan=4, sticky="w", pady=(14, 0))
+        row=5, column=0, columnspan=4, sticky="w", pady=(14, 0))
 
     rep = Card(host, th, "Khai báo cho tab Da_Dang_Claim",
                "Mỗi clip một dòng. Mốc ghi MM:SS khi video dưới 60 phút, HH:MM:SS khi từ "
@@ -2261,8 +2286,9 @@ _CID-Pool/ (vd _CID-Pool/1. Kinh thánh). Mỗi lần TẠO PROJECT tool chọn
   • phụ đề, đồ họa chữ, logo, claim tắt trong lúc clip hiện;
   • tên khai báo = đúng tên file (giữ nguyên tên gốc trong kho).
 Clip dọc 9:16 (hay 4:3…) được làm vừa khung 16:9 theo ô "Clip không
-phải 16:9": phóng to lấp đầy (cắt trên–dưới, mặc định) hoặc giữ trọn
-hình với nền mờ hai bên. Trong CapCut clip nằm trên track
+phải 16:9": phóng to lấp đầy (cắt trên–dưới, mặc định), giữ trọn hình
+với nền mờ hai bên (chỉnh "Độ mờ nền"), hoặc giữ trọn hình với nền đen.
+Nền mờ / nền đen nằm trên track cid_nen ngay dưới. Trong CapCut clip nằm trên track
 cid_clip — ĐỪNG chỉnh màu, tốc độ hay lật clip trên track này.
 
 Khai báo: sau khi dựng, trang Claim CID hiện sẵn các dòng cho tab

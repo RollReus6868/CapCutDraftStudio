@@ -240,7 +240,7 @@ def main(argv=None) -> int:
     c.add_argument("--input", help="Folder VIDEO (để đọc / ghi file khai báo của project)")
     c.add_argument("--pool", help="Thư mục ngách trong _CID-Pool (khi chưa có khai báo)")
     c.add_argument("--ma-tap", dest="ma_tap", help="Ma_Tap ghi vào cột F")
-    c.add_argument("--fit", choices=("fill", "blur"),
+    c.add_argument("--fit", choices=("fill", "blur", "black"),
                    help="Clip không phải 16:9 đã làm vừa khung thế nào (mặc định theo khai báo)")
     sub.add_parser("remotion-status", help="Remotion đã sẵn sàng chưa")
     sub.add_parser("remotion-install", help="Cài Remotion (cần Node.js 18+)")

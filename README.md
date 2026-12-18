@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.10.1
+# CapCut Draft Studio 0.10.2
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,16 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.10.2
+
+- **Clip CID dọc — thêm kiểu "Giữ trọn hình, nền đen"**: clip giữ nguyên ở giữa, hai bên
+  đen. Lưu ý: luật UZU ghi "tràn màn hình, không viền đen".
+- **Sửa kiểu "Giữ trọn hình, nền mờ"**: 0.10.1 dùng "Nền → Mờ" của CapCut, nhưng CapCut
+  chỉ vẽ nền đó cho clip ở track chính, nên trong CapCut chỉ thấy clip trơn. Giờ tool tự
+  dựng nền ở track `cid_nen` ngay dưới clip: chính clip đó phóng to phủ kín khung + hiệu
+  ứng **Mờ (模糊)**; bản render ffmpeg cũng làm như vậy.
+- **Thanh "Độ mờ nền"** (0–100 %, mặc định 60) cho kiểu nền mờ.
 
 ## Mới ở 0.10.1
 

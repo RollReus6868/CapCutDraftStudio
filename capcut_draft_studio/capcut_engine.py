@@ -490,8 +490,27 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
     if cidp:
         script.add_track(cc.TrackType.video,cid_clips.TRACK,relative_index=cid_clips.CID_LAYER)
         fit=cid_clips.fit_mode(s); cw,ch=int(s.width),int(s.height)
+        odds=[c for c in cidp.clips if c.width and c.height and not cid_clips.is_16x9(c.width,c.height)]
+        if odds and fit in ("blur","black"):
+            # nền tự dựng ngay dưới clip: CapCut KHÔNG vẽ "Nền → Mờ" cho clip ở track phủ
+            # (0.10.1 dùng add_background_filling nên trong CapCut chỉ thấy clip trơn)
+            script.add_track(cc.TrackType.video,cid_clips.BG_TRACK,relative_index=cid_clips.BG_LAYER)
+            black=cid_clips.black_png(Path(srt_out_dir or cid_clips.report_dir(s)),cw,ch) \
+                if fit=="black" else None
+            strength=cid_clips.blur_strength(s)
+            for c in odds:
+                tr=cc.trange(_sec(c.start),_sec(c.length))
+                if black:
+                    bg=cc.VideoSegment(str(black),tr)
+                else:
+                    k=cid_clips.cover_scale(c.width,c.height,cw,ch)
+                    bg=cc.VideoSegment(str(c.path),tr,source_timerange=cc.trange("0s",_sec(c.length)),
+                                       volume=0.0,clip_settings=cc.ClipSettings(scale_x=k,scale_y=k))
+                    if strength>0:
+                        bg.add_effect(cc.VideoSceneEffectType.模糊,[float(strength)])
+                script.add_segment(bg,cid_clips.BG_TRACK)
         for c in cidp.clips:
-            odd=bool(c.width and c.height) and not cid_clips.is_16x9(c.width,c.height)
+            odd=c in odds
             kw={}
             if odd and fit=="fill":
                 # clip dọc / 4:3…: phóng đều hai chiều cho phủ kín khung (cắt trên–dưới)
@@ -499,9 +518,6 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
                 kw["clip_settings"]=cc.ClipSettings(scale_x=k,scale_y=k)
             seg=cc.VideoSegment(str(c.path),cc.trange(_sec(c.start),_sec(c.length)),
                                 source_timerange=cc.trange("0s",_sec(c.length)),volume=0.0,**kw)
-            if odd and fit=="blur":
-                # giữ trọn hình ở giữa, hai bên là chính clip phóng to làm mờ (Nền → Mờ)
-                seg.add_background_filling("blur",blur=0.375)
             script.add_segment(seg,cid_clips.TRACK)
     # BGM: first intro track then round-robin background with crossfades.
     # Tính trên trục NỘI DUNG; put_audio tự cắt quanh quảng cáo.

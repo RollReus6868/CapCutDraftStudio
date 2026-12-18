@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.10.1"
+APP_VERSION = "0.10.2"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -188,6 +188,7 @@ STR_DEFAULTS = {
     "cid_ma_tap": "",
     # --- 0.10.1 ---
     "cid_fit": "fill",
+    "cid_blur": 60,          # 0.10.2: độ mờ nền (kiểu "blur"), 0–100
     #: link bảng Google Sheet sản xuất của đơn vị (chỉ lưu trên máy, không ghi vào draft)
     "cid_sheet_url": "",
     # --- 0.10.0: nhạc & âm thanh theo file ---
@@ -784,7 +785,9 @@ class App:
                   cid_clip_min=min(18, max(6, min(lo, hi))),
                   cid_clip_max=min(18, max(6, max(lo, hi))),
                   cid_ma_tap=str(d.get("cid_ma_tap", "") or "").strip(),
-                  cid_fit="blur" if str(d.get("cid_fit", "fill")) == "blur" else "fill")
+                  cid_fit=str(d.get("cid_fit", "fill")) if str(d.get("cid_fit", "fill"))
+                  in cid_clips.FIT_MODES else "fill",
+                  cid_blur=int(min(100, max(0, self._num(d, "cid_blur", float, 60)))))
         # --- nhạc & âm thanh theo file (0.10.0) ---
         snd_file = opt("sound_file")
         if snd_file is not None and not snd_file.is_file():

@@ -160,6 +160,8 @@ class Settings:
     #: 0.10.1: clip không phải 16:9 (kho UZU phần lớn là clip dọc): "fill" = phóng to lấp
     #: đầy khung, cắt bớt trên–dưới; "blur" = giữ trọn hình, hai bên nền mờ
     cid_fit: str = "fill"
+    #: 0.10.2: kiểu "black" = giữ trọn hình, nền đen; độ mờ nền của kiểu "blur" (0–100)
+    cid_blur: int = 60
     # --- 0.10.0: nhạc theo chặng + hiệu ứng âm thanh theo file *_am_thanh.xlsx (chế độ chỉ ảnh)
     #: Bật = đọc file âm thanh trong folder VIDEO: đặt nhạc từng chặng (thay nhạc nền),
     #: hiệu ứng / tiếng nền theo cảnh và áp cột `nghi` vào khoảng nghỉ

@@ -1021,14 +1021,22 @@ class Renderer:
                     f"setpts=PTS-STARTPTS+{m:.4f}/TB,")
             odd = bool(c.width and c.height) and not _cc.is_16x9(c.width, c.height)
             if odd and fit == "blur":
-                # giữ trọn hình ở giữa, nền = chính clip phủ kín khung rồi làm mờ
+                # giữ trọn hình ở giữa, nền = chính clip phủ kín khung rồi làm mờ; độ mờ
+                # 0–100 → bán kính boxblur theo chiều cao khung (100 % ≈ h/27, ~40 px ở 1080p)
+                strength = _cc.blur_strength(s)
+                rad = max(1, min(int(round(strength / 100.0 * h / 27.0)), h // 4 - 1))
+                blur = f",boxblur={rad}:2" if strength > 0 else ""
                 vchain.append(f"{head}split[cidb{k}][cidf{k}]")
                 vchain.append(f"[cidb{k}]scale={w}:{h}:force_original_aspect_ratio=increase,"
-                              f"crop={w}:{h},boxblur=20:2,"
-                              f"setsar=1[cidbg{k}]")
+                              f"crop={w}:{h}{blur},setsar=1[cidbg{k}]")
                 vchain.append(f"[cidf{k}]scale={w}:{h}:force_original_aspect_ratio=decrease,"
                               f"setsar=1[cidfg{k}]")
                 vchain.append(f"[cidbg{k}][cidfg{k}]overlay=x=(W-w)/2:y=(H-h)/2,"
+                              f"fps={self.fps}[cid{k}]")
+            elif odd and fit == "black":
+                # giữ trọn hình, hai bên nền đen
+                vchain.append(f"{head}scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                              f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
                               f"fps={self.fps}[cid{k}]")
             else:
                 # 16:9: vừa khít; clip dọc / 4:3 (fill): phóng cho phủ kín rồi cắt giữa
