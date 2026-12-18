@@ -11,6 +11,11 @@ on:
         description: "Phiên bản (vd 0.4.0) — chỉ dùng khi chạy tay"
         required: false
         default: "0.0.0-test"
+      macos:
+        description: "Dựng cả bộ cài macOS"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -107,8 +112,11 @@ jobs:
           if-no-files-found: error
 
   # ------------------------------------------------------------------ #
+  # Từ 0.10.1 chỉ dựng macOS khi cần: chạy tay với ô "Dựng cả bộ cài macOS", hoặc
+  # đặt biến repo BUILD_MACOS = true (Settings → Secrets and variables → Actions).
   macos:
     name: macOS — gói .dmg
+    if: ${{ vars.BUILD_MACOS == 'true' || github.event.inputs.macos == 'true' }}
     runs-on: macos-15   # macos-14 bị GitHub ngừng từ 2026-11-02
     steps:
       - uses: actions/checkout@v4
@@ -172,7 +180,8 @@ jobs:
   release:
     name: Phát hành lên GitHub Releases
     needs: [windows, macos]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # macOS bị bỏ qua (skipped) vẫn phát hành bản Windows
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

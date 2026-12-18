@@ -50,6 +50,8 @@ DEFAULT_CHANNEL_KEYS = {
     # --- thêm từ 0.10.0 ---
     "enable_sound_plan", "sound_sfx_dir", "sound_music_vol", "sound_sfx_vol",
     "sound_crossfade", "sound_apply_gaps",
+    # --- thêm từ 0.10.1 ---
+    "cid_fit",
 }
 
 def load_json(path: Path, default):

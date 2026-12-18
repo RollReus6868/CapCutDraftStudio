@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.10.0"
+APP_VERSION = "0.10.1"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -186,6 +186,10 @@ STR_DEFAULTS = {
     # --- 0.9.0: clip CID ---
     "cid_pool_dir": "", "cid_clip_count": 3, "cid_clip_min": 8, "cid_clip_max": 15,
     "cid_ma_tap": "",
+    # --- 0.10.1 ---
+    "cid_fit": "fill",
+    #: link bảng Google Sheet sản xuất của đơn vị (chỉ lưu trên máy, không ghi vào draft)
+    "cid_sheet_url": "",
     # --- 0.10.0: nhạc & âm thanh theo file ---
     "sound_file": "", "sound_music_dir": "", "sound_sfx_dir": "",
     "sound_music_vol": 0.18, "sound_sfx_vol": 1.0, "sound_crossfade": 2.0,
@@ -779,7 +783,8 @@ class App:
                   cid_clip_count=2 if int(self._num(d, "cid_clip_count", float, 3)) < 3 else 3,
                   cid_clip_min=min(18, max(6, min(lo, hi))),
                   cid_clip_max=min(18, max(6, max(lo, hi))),
-                  cid_ma_tap=str(d.get("cid_ma_tap", "") or "").strip())
+                  cid_ma_tap=str(d.get("cid_ma_tap", "") or "").strip(),
+                  cid_fit="blur" if str(d.get("cid_fit", "fill")) == "blur" else "fill")
         # --- nhạc & âm thanh theo file (0.10.0) ---
         snd_file = opt("sound_file")
         if snd_file is not None and not snd_file.is_file():
@@ -1013,7 +1018,8 @@ class App:
                     hint = cid_clips.load_report(cid_clips.report_dir(s) /
                                                  f"{cid_clips.REPORT_STEM}.json")
                     rep = cid_scan.scan_report(Path(result), hint, s.cid_pool_dir,
-                                               cid_clips.ma_tap_of(s), log=log, cancel=cancel)
+                                               cid_clips.ma_tap_of(s), log=log, cancel=cancel,
+                                               fit=cid_clips.fit_mode(s))
                     cid_clips.write_report(rep, cid_clips.report_dir(s), also=Path(result),
                                            log=log)
                     self.q.put(("cidrep", None))

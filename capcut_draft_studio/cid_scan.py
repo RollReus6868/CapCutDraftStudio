@@ -32,8 +32,15 @@ W, H = 32, 18
 FRAME = W * H
 #: sai khác trung bình (0–255) dưới mức này = cùng một khung hình
 MATCH = 10.0
-#: khung gốc gần như phẳng (đen, một màu) không dùng để bỏ phiếu
-FLAT_STD = 6.0
+#: khung gần như phẳng (đen, một màu, cảnh mờ dần) không đủ chi tiết để nhận ra clip:
+#: không dùng để bỏ phiếu, và không tự nó chứng minh clip có mặt (0.10.1: cảnh ảnh màu
+#: trơn của video từng "khớp" nhầm một khung tối của clip CS03571)
+FLAT_STD = 10.0
+
+
+def _flat(frame: bytes) -> bool:
+    from PIL import Image, ImageStat
+    return ImageStat.Stat(Image.frombytes("L", (W, H), frame)).stddev[0] < FLAT_STD
 #: một lần tìm thấy phải khớp liền ít nhất chừng này giây mới tính
 MIN_RUN = 3.0
 
@@ -74,7 +81,8 @@ def duration(ffprobe: str, path: Path) -> float:
 
 
 def thumbs(ffmpeg: str, path: Path, start: float | None = None, dur: float | None = None,
-           fps: float | None = None, keyframes: bool = False, cancel=None) -> list[tuple[float, bytes]]:
+           fps: float | None = None, keyframes: bool = False, cancel=None,
+           pre: str = "") -> list[tuple[float, bytes]]:
     """[(giây trong file, 576 byte xám)] — stderr ghi ra file (đọc pipe stderr dễ treo)."""
     args = [ffmpeg, "-v", "info", "-nostdin"]
     if keyframes:
@@ -86,7 +94,8 @@ def thumbs(ffmpeg: str, path: Path, start: float | None = None, dur: float | Non
     args += ["-i", str(path)]
     if dur is not None:
         args += ["-t", f"{dur:.3f}"]
-    vf = (f"fps={fps}," if fps else "") + f"scale={W}:{H}:flags=area,format=gray,showinfo"
+    vf = (f"fps={fps}," if fps else "") + (f"{pre}," if pre else "") + \
+        f"scale={W}:{H}:flags=area,format=gray,showinfo"
     args += ["-an", "-sn", "-vf", vf]
     if keyframes or not fps:
         args += ["-fps_mode", "passthrough"]
@@ -143,11 +152,34 @@ class Bank:
         return list(d.tobytes())
 
 
+#: cắt clip gốc về đúng phần giữa 16:9 (giống CapCut / ffmpeg "lấp đầy khung")
+FILL_CROP = "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)'"
+
+
+def geometry(clip: Path, fit: str) -> tuple[str, str]:
+    """(bộ lọc cho clip gốc, bộ lọc cho mp4) để hai bên so được với nhau.
+
+    * fill (mặc định): mp4 hiện phần GIỮA 16:9 của clip → cắt clip gốc như vậy;
+    * blur: mp4 hiện TRỌN clip ở giữa khung, hai bên nền mờ → chỉ so dải giữa của mp4
+      (rộng = cao·w/h), clip gốc giữ nguyên."""
+    try:
+        info = cid_clips.probe(clip)
+        w, h = info.width, info.height
+    except Exception:
+        w = h = 0
+    if not (w and h) or cid_clips.is_16x9(w, h):
+        return "", ""
+    if fit == "blur":
+        return "", f"crop=ih*{w}/{h}:ih"
+    return FILL_CROP, ""
+
+
 def _source_bank(ffmpeg: str, clips: list[Path], fps: float, cancel=None,
-                 max_len: float = 25.0) -> Bank:
+                 max_len: float = 25.0, pres: list[str] | None = None) -> Bank:
     items = []
     for ci, p in enumerate(clips):
-        for t, f in thumbs(ffmpeg, p, 0.0, max_len, fps=fps, cancel=cancel):
+        pre = pres[ci] if pres else ""
+        for t, f in thumbs(ffmpeg, p, 0.0, max_len, fps=fps, cancel=cancel, pre=pre):
             items.append((ci, t, f))
     return Bank(items)
 
@@ -156,6 +188,8 @@ def _votes(samples, bank: Bank) -> dict[int, list[float]]:
     """{clip: [độ lệch mp4 − clip]} từ các khung mp4 khớp một khung gốc không phẳng."""
     out: dict[int, list[float]] = {}
     for t, f in samples:
+        if _flat(f):
+            continue
         ds = bank.diffs(f)
         best = None
         for k, d in enumerate(ds):
@@ -180,12 +214,13 @@ def _clusters(offsets: list[float], width: float = 1.0) -> list[float]:
 
 
 def refine(ffmpeg: str, mp4: Path, clip: Path, offset: float, length: float,
-           cancel=None) -> tuple[float, float] | None:
+           cancel=None, fit: str = "fill") -> tuple[float, float] | None:
     """Giải mã đủ khung quanh [offset, offset+length] → (đầu, cuối) chính xác, hoặc None."""
+    src_pre, mp4_pre = geometry(clip, fit)
     a = max(0.0, offset - 3.0)
     span = length + 6.0
-    frames = thumbs(ffmpeg, mp4, a, span, cancel=cancel)
-    src = thumbs(ffmpeg, clip, 0.0, length + 2.0, cancel=cancel)
+    frames = thumbs(ffmpeg, mp4, a, span, cancel=cancel, pre=mp4_pre)
+    src = thumbs(ffmpeg, clip, 0.0, length + 2.0, cancel=cancel, pre=src_pre)
     if not frames or not src:
         return None
     bank = Bank([(0, t, f) for t, f in src])
@@ -193,26 +228,34 @@ def refine(ffmpeg: str, mp4: Path, clip: Path, offset: float, length: float,
     hits = []
     for t, f in frames:
         ds = bank.diffs(f)
-        # chỉ so với khung gốc ở gần đúng chỗ (±1 s) để không khớp nhầm cảnh khác
-        near = [d for (_, u, _), d in zip(bank.items, ds) if abs((t - offset) - u) <= 1.0]
-        hits.append((t, bool(near) and min(near) < MATCH))
-    # đoạn khớp liền dài nhất
+        flat = _flat(f)
+        # chỉ so với khung gốc ở gần đúng chỗ (±1 s) để không khớp nhầm cảnh khác; khung
+        # mp4 có chi tiết chỉ được khớp với khung gốc có chi tiết
+        near = [d for (_, u, _), d, fl in zip(bank.items, ds, bank.flat)
+                if abs((t - offset) - u) <= 1.0 and (flat or not fl)]
+        ok = bool(near) and min(near) < MATCH
+        hits.append((t, ok, ok and not flat))
+    # đoạn khớp liền dài nhất — phải có đủ khung CÓ CHI TIẾT khớp, không chỉ khung trơn
     best, cur = None, None
-    for t, ok in hits:
+    for t, ok, solid in hits:
         if ok:
-            cur = [t, t] if cur is None else [cur[0], t]
+            cur = [t, t, 0] if cur is None else [cur[0], t, cur[2]]
+            cur[2] += int(solid)
             if best is None or cur[1] - cur[0] > best[1] - best[0]:
                 best = list(cur)
         else:
             cur = None
     if best is None or best[1] - best[0] < min(MIN_RUN, length * 0.5):
         return None
+    n_run = sum(1 for t, _, _ in hits if best[0] <= t <= best[1])
+    if best[2] < max(3, n_run // 3):
+        return None
     return best[0], best[1] + step
 
 
 def scan(mp4: Path, clips: list[Path], expected: dict[str, tuple[float, float]] | None = None,
          log: LogFn = print, cancel=None, full_ok: bool = True,
-         want: int | None = None) -> tuple[list[Found], float]:
+         want: int | None = None, fit: str = "fill") -> tuple[list[Found], float]:
     """Tìm các clip CID trong `mp4`. `clips` = file gốc cần tìm (từ khai báo của draft,
     hoặc cả thư mục ngách). `expected` = {đường dẫn: (giây bắt đầu, độ dài)} dự kiến.
     `want` = đủ chừng này clip thì thôi tìm (dò theo cả thư mục ngách).
@@ -235,7 +278,7 @@ def scan(mp4: Path, clips: list[Path], expected: dict[str, tuple[float, float]] 
         exp = expected.get(str(c))
         if not exp:
             continue
-        r = refine(ffmpeg, mp4, c, exp[0], exp[1], cancel)
+        r = refine(ffmpeg, mp4, c, exp[0], exp[1], cancel, fit)
         if r:
             found[i] = Found(c, cid_clips.clip_title(c), *r)
     missing = [i for i in range(len(clips)) if i not in found]
@@ -250,31 +293,41 @@ def scan(mp4: Path, clips: list[Path], expected: dict[str, tuple[float, float]] 
             break
         if mode == "full":
             log("[CID] Đang quét toàn bộ video 2 khung/giây (có thể mất vài phút)…")
-            samples = thumbs(ffmpeg, mp4, fps=2, cancel=cancel)
         else:
             log(f"[CID] Đang đọc keyframe của {mp4.name} ({total / 60:.1f} phút)…")
-            samples = thumbs(ffmpeg, mp4, keyframes=True, cancel=cancel)
-        sub = [clips[i] for i in missing]
-        bank = _source_bank(ffmpeg, sub, fps=5, cancel=cancel)
-        votes = _votes(samples, bank)
-        for k, offs in votes.items():
-            i = missing[k]
-            exp = expected.get(str(clips[i]))
-            length = exp[1] if exp else min(lens.get(i, 20.0), 25.0)
-            for off in _clusters(offs)[:4]:
-                r = refine(ffmpeg, mp4, clips[i], off, length, cancel)
-                if r:
-                    found[i] = Found(clips[i], cid_clips.clip_title(clips[i]), *r)
-                    break
+        # nhóm clip theo cách cắt khung mp4 (clip dọc ở chế độ nền mờ cần dải giữa)
+        groups: dict[str, list[int]] = {}
+        for i in missing:
+            groups.setdefault(geometry(clips[i], fit)[1], []).append(i)
+        for mp4_pre, idxs in groups.items():
+            if mode == "full":
+                samples = thumbs(ffmpeg, mp4, fps=2, cancel=cancel, pre=mp4_pre)
+            else:
+                samples = thumbs(ffmpeg, mp4, keyframes=True, cancel=cancel, pre=mp4_pre)
+            sub = [clips[i] for i in idxs]
+            bank = _source_bank(ffmpeg, sub, fps=5, cancel=cancel,
+                                pres=[geometry(c, fit)[0] for c in sub])
+            votes = _votes(samples, bank)
+            for k, offs in votes.items():
+                i = idxs[k]
+                exp = expected.get(str(clips[i]))
+                length = exp[1] if exp else min(lens.get(i, 20.0), 25.0)
+                for off in _clusters(offs)[:4]:
+                    r = refine(ffmpeg, mp4, clips[i], off, length, cancel, fit)
+                    if r:
+                        found[i] = Found(clips[i], cid_clips.clip_title(clips[i]), *r)
+                        break
     return sorted(found.values(), key=lambda f: f.t0), total
 
 
 def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap: str = "",
-                log: LogFn = print, cancel=None) -> cid_clips.Report:
+                log: LogFn = print, cancel=None, fit: str | None = None) -> cid_clips.Report:
     """Dò mp4 → khai báo mới (nguồn "mp4"). `hint` = khai báo của draft (biết clip nào,
     mốc dự kiến); không có thì tìm mọi clip của thư mục ngách."""
     clips: list[Path] = []
     expected: dict[str, tuple[float, float]] = {}
+    fit = fit or (hint.fit if hint else "fill")
+    fit = fit if fit in cid_clips.FIT_MODES else "fill"
     if hint and hint.entries:
         for e in hint.entries:
             p = Path(e.path) if e.path else None
@@ -290,7 +343,7 @@ def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap:
                 info = cid_clips.probe(p)
             except Exception:
                 continue
-            if cid_clips.is_16x9(info.width, info.height):
+            if info.width and info.height:
                 clips.append(p)
     if not clips:
         raise ScanError("Không biết cần tìm clip CID nào: chưa có khai báo của draft và chưa "
@@ -298,15 +351,26 @@ def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap:
     # có khai báo: chỉ tìm đúng các clip đó trước, không thấy mới mở rộng ra cả kho
     first = [c for c in clips if str(c) in expected] or clips
     found, total = scan(mp4, first, expected, log, cancel,
-                        want=None if expected else 3)
+                        want=None if expected else 3, fit=fit)
+    # clip dọc: không biết video làm vừa khung kiểu nào → thử luôn kiểu còn lại
+    alt = "blur" if fit == "fill" else "fill"
+    got = {f.path for f in found}
+    miss = [c for c in first if c not in got and geometry(c, fit) != geometry(c, alt)]
+    if miss and (expected or len(found) < 3):
+        more, _ = scan(mp4, miss, {k: v for k, v in expected.items()
+                                   if k in {str(c) for c in miss}}, log, cancel,
+                       want=None if expected else 3 - len(found), fit=alt)
+        if more:
+            fit = alt if not found else fit
+            found = sorted(found + more, key=lambda f: f.t0)
     if len(found) < len(first) and len(clips) > len(first):
         rest = [c for c in clips if c not in first]
         log(f"[CID] Tìm thêm trong {len(rest)} clip khác của thư mục ngách…")
-        more, _ = scan(mp4, rest, None, log, cancel, want=max(0, 3 - len(found)))
+        more, _ = scan(mp4, rest, None, log, cancel, want=max(0, 3 - len(found)), fit=fit)
         found = sorted(found + more, key=lambda f: f.t0)
     ents = [cid_clips.Entry(f.title, f.start, f.end, str(f.path), round(f.t0, 3), round(f.t1, 3))
             for f in found]
-    rep = cid_clips.Report(ents, total, "mp4", ma_tap, mp4=str(mp4),
+    rep = cid_clips.Report(ents, total, "mp4", ma_tap, mp4=str(mp4), fit=fit,
                            created=__import__("time").strftime("%Y-%m-%d %H:%M"))
     if hint and hint.entries:
         names = {f.title for f in found}

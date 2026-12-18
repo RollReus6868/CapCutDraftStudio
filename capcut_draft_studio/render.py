@@ -1012,14 +1012,28 @@ class Renderer:
         # clip không bao giờ được map → tắt tiếng hoàn toàn. Thời điểm theo trục video
         # chính (main_start), clip không bao giờ nằm vắt qua quảng cáo.
         cidp = getattr(self, "_cidp", None)
+        from . import cid_clips as _cc
+        fit = _cc.fit_mode(s)
         for k, c in enumerate(cidp.clips if cidp else ()):
             args += ["-t", f"{c.length:.3f}", "-i", str(c.path)]
             m = float(c.main_start)
-            vchain.append(f"[{extra_index}:v]trim=duration={c.length:.3f},"
-                          f"setpts=PTS-STARTPTS+{m:.4f}/TB,"
-                          f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                          f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
-                          f"fps={self.fps}[cid{k}]")
+            head = (f"[{extra_index}:v]trim=duration={c.length:.3f},"
+                    f"setpts=PTS-STARTPTS+{m:.4f}/TB,")
+            odd = bool(c.width and c.height) and not _cc.is_16x9(c.width, c.height)
+            if odd and fit == "blur":
+                # giữ trọn hình ở giữa, nền = chính clip phủ kín khung rồi làm mờ
+                vchain.append(f"{head}split[cidb{k}][cidf{k}]")
+                vchain.append(f"[cidb{k}]scale={w}:{h}:force_original_aspect_ratio=increase,"
+                              f"crop={w}:{h},boxblur=20:2,"
+                              f"setsar=1[cidbg{k}]")
+                vchain.append(f"[cidf{k}]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                              f"setsar=1[cidfg{k}]")
+                vchain.append(f"[cidbg{k}][cidfg{k}]overlay=x=(W-w)/2:y=(H-h)/2,"
+                              f"fps={self.fps}[cid{k}]")
+            else:
+                # 16:9: vừa khít; clip dọc / 4:3 (fill): phóng cho phủ kín rồi cắt giữa
+                vchain.append(f"{head}scale={w}:{h}:force_original_aspect_ratio=increase,"
+                              f"crop={w}:{h},setsar=1,fps={self.fps}[cid{k}]")
             vchain.append(f"{cur}[cid{k}]overlay=x=0:y=0:eof_action=pass"
                           f":enable='between(t,{m:.4f},{m + c.length:.4f})'[vcid{k}]")
             cur = f"[vcid{k}]"
@@ -1222,7 +1236,7 @@ class Renderer:
         if self._cidp:
             from . import cid_clips
             rep = cid_clips.report_from_plan(self._cidp, "render", cid_clips.ma_tap_of(self.s),
-                                            mp4=str(job.out_path))
+                                            mp4=str(job.out_path), fit=cid_clips.fit_mode(self.s))
             try:
                 cid_clips.write_report(rep, cid_clips.report_dir(self.s), also=job.out_path,
                                        log=self.log)

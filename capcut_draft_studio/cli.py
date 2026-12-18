@@ -202,7 +202,8 @@ def cmd_cid_scan(args) -> int:
     folder = Path(args.input) / "_capcut_draft_studio" if args.input else mp4.parent
     hint = cid_clips.load_report(cid_clips.sidecar(mp4)) or \
         cid_clips.load_report(folder / f"{cid_clips.REPORT_STEM}.json")
-    rep = cid_scan.scan_report(mp4, hint, args.pool, args.ma_tap or "", log=_log)
+    rep = cid_scan.scan_report(mp4, hint, args.pool, args.ma_tap or "", log=_log,
+                               fit=args.fit)
     cid_clips.write_report(rep, folder, also=mp4, log=_log)
     print(rep.tsv())
     return 0 if rep.entries and not rep.warnings else 1
@@ -239,6 +240,8 @@ def main(argv=None) -> int:
     c.add_argument("--input", help="Folder VIDEO (để đọc / ghi file khai báo của project)")
     c.add_argument("--pool", help="Thư mục ngách trong _CID-Pool (khi chưa có khai báo)")
     c.add_argument("--ma-tap", dest="ma_tap", help="Ma_Tap ghi vào cột F")
+    c.add_argument("--fit", choices=("fill", "blur"),
+                   help="Clip không phải 16:9 đã làm vừa khung thế nào (mặc định theo khai báo)")
     sub.add_parser("remotion-status", help="Remotion đã sẵn sàng chưa")
     sub.add_parser("remotion-install", help="Cài Remotion (cần Node.js 18+)")
     args = ap.parse_args(argv)

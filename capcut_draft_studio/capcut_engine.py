@@ -489,10 +489,20 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
     # 16:9 vừa khung 16:9), tắt tiếng, tốc độ gốc, không hiệu ứng / chuyển cảnh.
     if cidp:
         script.add_track(cc.TrackType.video,cid_clips.TRACK,relative_index=cid_clips.CID_LAYER)
+        fit=cid_clips.fit_mode(s); cw,ch=int(s.width),int(s.height)
         for c in cidp.clips:
-            script.add_segment(cc.VideoSegment(str(c.path),cc.trange(_sec(c.start),_sec(c.length)),
-                                               source_timerange=cc.trange("0s",_sec(c.length)),
-                                               volume=0.0),cid_clips.TRACK)
+            odd=bool(c.width and c.height) and not cid_clips.is_16x9(c.width,c.height)
+            kw={}
+            if odd and fit=="fill":
+                # clip dọc / 4:3…: phóng đều hai chiều cho phủ kín khung (cắt trên–dưới)
+                k=cid_clips.cover_scale(c.width,c.height,cw,ch)
+                kw["clip_settings"]=cc.ClipSettings(scale_x=k,scale_y=k)
+            seg=cc.VideoSegment(str(c.path),cc.trange(_sec(c.start),_sec(c.length)),
+                                source_timerange=cc.trange("0s",_sec(c.length)),volume=0.0,**kw)
+            if odd and fit=="blur":
+                # giữ trọn hình ở giữa, hai bên là chính clip phóng to làm mờ (Nền → Mờ)
+                seg.add_background_filling("blur",blur=0.375)
+            script.add_segment(seg,cid_clips.TRACK)
     # BGM: first intro track then round-robin background with crossfades.
     # Tính trên trục NỘI DUNG; put_audio tự cắt quanh quảng cáo.
     if use_bgm:
@@ -593,7 +603,7 @@ def build(s: Settings, a: Assets, plan: list[ScenePlan], log: LogFn=print, srt_o
             except Exception as e:log(f"[WARN] Inject subtitle style lỗi: {e}")
     if s.register_root_meta:register_root_meta(draft_path,log)
     if cidp:
-        rep=cid_clips.report_from_plan(cidp,"draft",cid_clips.ma_tap_of(s))
+        rep=cid_clips.report_from_plan(cidp,"draft",cid_clips.ma_tap_of(s),fit=cid_clips.fit_mode(s))
         try:cid_clips.write_report(rep,Path(srt_out_dir or cid_clips.report_dir(s)),log=log)
         except OSError as e:log(f"[WARN] Không ghi được file khai báo CID: {e}")
     log(f"[SUCCESS] Draft '{s.draft_name}' đã ghi: {draft_path}")

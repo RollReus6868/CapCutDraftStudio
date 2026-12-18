@@ -157,6 +157,9 @@ class Settings:
     cid_clip_max: int = 15
     #: Ma_Tap khai báo ở cột F (trống = tên project)
     cid_ma_tap: str = ""
+    #: 0.10.1: clip không phải 16:9 (kho UZU phần lớn là clip dọc): "fill" = phóng to lấp
+    #: đầy khung, cắt bớt trên–dưới; "blur" = giữ trọn hình, hai bên nền mờ
+    cid_fit: str = "fill"
     # --- 0.10.0: nhạc theo chặng + hiệu ứng âm thanh theo file *_am_thanh.xlsx (chế độ chỉ ảnh)
     #: Bật = đọc file âm thanh trong folder VIDEO: đặt nhạc từng chặng (thay nhạc nền),
     #: hiệu ứng / tiếng nền theo cảnh và áp cột `nghi` vào khoảng nghỉ

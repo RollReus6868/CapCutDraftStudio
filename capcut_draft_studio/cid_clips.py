@@ -10,7 +10,10 @@ Khi bật, mỗi video được gắn 2–3 clip khác nhau lấy từ thư mụ
    clip cách nhau ít nhất `MIN_GAP` giây — rải đều trong khoảng giữa;
 4. tràn màn hình 16:9, không lật, không đổi màu, không đổi tốc độ, không zoom,
    không chuyển cảnh; phụ đề, đồ họa chữ, logo, claim, mã QR TẮT trong lúc clip
-   hiện (tool đục lỗ các lớp đó);
+   hiện (tool đục lỗ các lớp đó). Clip KHÔNG phải 16:9 (kho UZU phần lớn là clip
+   dọc 9:16) được làm vừa khung 16:9 theo `cid_fit` (0.10.1): "fill" = phóng to lấp
+   đầy, cắt bớt trên–dưới (mặc định); "blur" = giữ trọn hình ở giữa, hai bên là chính
+   clip đó phóng to làm mờ — cả hai đều không có viền đen;
 5. tắt tiếng hoàn toàn (giọng đọc và nhạc nền của video vẫn chạy);
 6. khai báo bằng đúng tên file (= tên trong Dropdown cột B của tab Da_Dang_Claim).
 
@@ -106,6 +109,25 @@ def is_16x9(w: int, h: int) -> bool:
     return w > 0 and h > 0 and abs(w / float(h) - 16.0 / 9.0) <= 0.02
 
 
+FIT_MODES = ("fill", "blur")
+
+
+def fit_mode(s) -> str:
+    m = str(getattr(s, "cid_fit", "fill") or "fill")
+    return m if m in FIT_MODES else "fill"
+
+
+def cover_scale(w: int, h: int, cw: int = 1920, ch: int = 1080) -> float:
+    """Hệ số phóng của CapCut để clip w×h PHỦ KÍN khung cw×ch.
+
+    CapCut đặt tư liệu ở scale 1 = vừa khít bên trong khung (contain); muốn lấp đầy
+    (cover) phải nhân thêm max(cw/w, ch/h) / min(cw/w, ch/h). Clip 16:9 → 1.0."""
+    if not (w > 0 and h > 0):
+        return 1.0
+    kx, ky = cw / float(w), ch / float(h)
+    return max(kx, ky) / min(kx, ky)
+
+
 # --------------------------------------------------------------------------- #
 # đọc thông tin clip
 # --------------------------------------------------------------------------- #
@@ -183,6 +205,8 @@ class CidClip:
     start: int = 0         # trục TIMELINE (= thời gian trong file mp4 cuối), giây nguyên
     main_start: float = 0.0   # trục video CHÍNH (render ffmpeg, chưa có intro)
     content_start: float = 0.0  # trục NỘI DUNG (draft: đã cộng intro, chưa có quảng cáo)
+    width: int = 0         # khung gốc của clip (0 = chưa biết → coi như 16:9)
+    height: int = 0
 
     @property
     def end(self) -> int:
@@ -277,7 +301,7 @@ def choose(infos: list[ClipInfo], n: int, lo_len: int, hi_len: int,
     """n clip KHÁC NHAU + độ dài nguyên của từng đoạn (không dài hơn clip gốc)."""
     pool = [c for c in infos if math.floor(c.duration - 0.05) >= LEN_MIN]
     if len(pool) < n:
-        raise CidError(f"Thư mục clip CID chỉ có {len(pool)} clip dùng được (16:9, dài từ "
+        raise CidError(f"Thư mục clip CID chỉ có {len(pool)} clip dùng được (dài từ "
                        f"{LEN_MIN} giây), cần {n} clip khác nhau.")
     picked = rng.sample(pool, n)
     out = []
@@ -331,14 +355,20 @@ def make_plan(s, plan_main, log: LogFn = print, *, tail_len: float | None = None
         except Exception:
             bad.append(f"{f.name} (không đọc được)")
             continue
-        if not is_16x9(info.width, info.height):
-            bad.append(f"{f.name} ({info.width}x{info.height}, không phải 16:9)")
+        if not (info.width > 0 and info.height > 0):
+            bad.append(f"{f.name} (không đọc được khung hình)")
             continue
         if info.duration < LEN_MIN + 0.05:
             bad.append(f"{f.name} (chỉ dài {info.duration:.1f}s)")
             continue
         infos.append(info)
     warnings = [f"Bỏ qua clip CID {b}" for b in bad]
+    n_odd = sum(1 for i in infos if not is_16x9(i.width, i.height))
+    if n_odd:
+        how = ("phóng to lấp đầy khung (cắt bớt trên–dưới)" if fit_mode(s) == "fill"
+               else "đặt giữa khung, hai bên nền mờ của chính clip")
+        log(f"[BUILD] {n_odd}/{len(infos)} clip CID không phải 16:9 sẽ được làm vừa khung "
+            f"16:9: {how} — không viền đen")
     n, a, b = settings_lengths(s)
 
     off = intro_len(s)
@@ -390,7 +420,8 @@ def make_plan(s, plan_main, log: LogFn = print, *, tail_len: float | None = None
         for (info, ln), st in zip(picked, starts):
             d = next(sh for x, y, sh in shifts if x - 1e-6 <= st and st + ln <= y + 1e-6)
             clips.append(CidClip(info.path, clip_title(info.path), ln, st,
-                                 main_start=st - d, content_start=st - (d - off)))
+                                 main_start=st - d, content_start=st - (d - off),
+                                 width=info.width, height=info.height))
         if cnt < n:
             warnings.append(f"Video không đủ dài cho {n} clip CID — chỉ gắn {cnt} clip.")
         total = (total_min + total_max) / 2.0
@@ -504,6 +535,8 @@ class Entry:
     path: str = ""
     exact_start: float | None = None   # mốc đo được trên mp4 (giây, lẻ)
     exact_end: float | None = None
+    width: int = 0            # khung gốc của clip (để dò mốc clip dọc)
+    height: int = 0
 
 
 @dataclass
@@ -512,6 +545,7 @@ class Report:
     total: float
     source: str                 # draft | render | mp4
     ma_tap: str = ""
+    fit: str = "fill"           # clip không phải 16:9 đã được làm vừa khung thế nào
     video_url: str = ""
     mp4: str = ""
     created: str = ""
@@ -540,13 +574,15 @@ class Report:
         ents = [Entry(**{k: v for k, v in e.items() if k in Entry.__dataclass_fields__})
                 for e in d.get("entries", [])]
         kw = {k: d[k] for k in ("total", "source", "ma_tap", "video_url", "mp4", "created",
-                                "warnings") if k in d}
+                                "warnings", "fit") if k in d}
         return cls(ents, **kw)
 
 
-def report_from_plan(plan: CidPlan, source: str, ma_tap: str, mp4: str = "") -> Report:
-    ents = [Entry(c.title, c.start, c.end, str(c.path)) for c in plan.clips]
-    return Report(ents, plan.total, source, ma_tap, mp4=mp4,
+def report_from_plan(plan: CidPlan, source: str, ma_tap: str, mp4: str = "",
+                     fit: str = "fill") -> Report:
+    ents = [Entry(c.title, c.start, c.end, str(c.path), width=c.width, height=c.height)
+            for c in plan.clips]
+    return Report(ents, plan.total, source, ma_tap, mp4=mp4, fit=fit,
                   created=time.strftime("%Y-%m-%d %H:%M"), warnings=list(plan.warnings))
 
 

@@ -183,8 +183,11 @@ def _project(tmp_path: Path, n: int, sec: float):
     pool = tmp_path / "pool"
     pool.mkdir()
     _clip(pool / "CS00960 (394) - Exploring the majestic Cologne Cathedral.mp4", "testsrc2", 20)
-    _clip(pool / "CS00536 (333) - People walk past the White House.mp4", "mandelbrot", 18)
-    _clip(pool / "CS00862 (1107) - Panoramic view of misty mountains.mp4", "life", 16)
+    # kho UZU phần lớn là clip DỌC 9:16 (0.10.1)
+    _clip(pool / "CS00536 (333) - People walk past the White House.mp4", "mandelbrot", 18,
+          size="180x320")
+    _clip(pool / "CS00862 (1107) - Panoramic view of misty mountains.mp4", "life", 16,
+          size="180x320")
     _clip(pool / "CS00001 (1) - Four by three.mp4", "testsrc", 12, size="240x180")
     (tmp_path / "drafts").mkdir()
     return pool
@@ -220,12 +223,12 @@ def test_draft_places_cid_clips_by_the_six_rules(tmp_path, monkeypatch):
     d = json.loads((build(s, assets, plan, logs.append) / "draft_content.json")
                    .read_text(encoding="utf-8"))
     tracks = {t["name"]: t for t in d["tracks"]}
-    assert any("không phải 16:9" in m for m in logs)
+    assert any("không phải 16:9 sẽ được làm vừa khung" in m for m in logs)
     cid = _segs(tracks[cid_clips.TRACK])
     assert len(cid) == 3
     mats = {m["id"]: m for m in d["materials"]["videos"]}
     names = [Path(mats[x["material_id"]]["path"]).stem for _, _, x in cid]
-    assert len(set(names)) == 3 and not any("Four by three" in n for n in names)
+    assert len(set(names)) == 3
     total = 3.0 + plan[-1].end + 7.0
     trans_ids = {m["id"] for m in d["materials"].get("transitions", [])}
     holes = []
@@ -238,7 +241,10 @@ def test_draft_places_cid_clips_by_the_six_rules(tmp_path, monkeypatch):
         assert x["common_keyframes"] == []                             # không zoom / trượt
         assert not trans_ids & set(x["extra_material_refs"])           # không chuyển cảnh
         assert x["clip"]["flip"] == {"horizontal": False, "vertical": False}
-        assert x["clip"]["scale"] == {"x": 1.0, "y": 1.0}
+        m = mats[x["material_id"]]
+        k = cid_clips.cover_scale(m["width"], m["height"], 1920, 1080)
+        assert x["clip"]["scale"]["x"] == pytest.approx(k) == x["clip"]["scale"]["y"]
+        assert x["clip"]["transform"] == {"x": 0.0, "y": 0.0}         # đúng giữa khung
         holes.append((st, st + du))
     for (a, b), (c, _) in zip(holes, holes[1:]):
         assert c - b >= cid_clips.MIN_GAP
@@ -265,6 +271,45 @@ def test_draft_places_cid_clips_by_the_six_rules(tmp_path, monkeypatch):
     csv_rows = (tmp_path / "_capcut_draft_studio" / "cid-khai-bao.csv").read_text(
         encoding="utf-8-sig").splitlines()[1:]
     assert all(re.fullmatch(r',[^,]+,\d\d:\d\d,\d\d:\d\d,,EP001', r) for r in csv_rows)
+
+
+def test_cover_scale_fills_the_frame():
+    assert cid_clips.cover_scale(1920, 1080) == 1.0
+    assert cid_clips.cover_scale(1280, 720) == pytest.approx(1.0)
+    # 9:16 vừa khít (cao 1080, rộng 607.5) → phóng 1920/607.5 = 3.16 lần để phủ kín
+    assert cid_clips.cover_scale(720, 1280) == pytest.approx(1920 / 607.5)
+    assert cid_clips.cover_scale(1440, 1080) == pytest.approx(1920 / 1440)
+
+
+def test_blur_mode_draft_keeps_whole_clip_on_blurred_background(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 30, 6.0)
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import scan_assets, validate
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 enable_claim=False, enable_cid_clips=True, cid_pool_dir=pool,
+                 cid_fit="blur")
+    assets = scan_assets(s, lambda m: None)
+    plan = validate(s, assets, lambda m: None)
+    d = json.loads((build(s, assets, plan, lambda m: None) / "draft_content.json")
+                   .read_text(encoding="utf-8"))
+    track = next(t for t in d["tracks"] if t["name"] == cid_clips.TRACK)
+    mats = {m["id"]: m for m in d["materials"]["videos"]}
+    canv = {c["id"]: c for c in d["materials"]["canvases"]}
+    odd = 0
+    for x in track["segments"]:
+        m = mats[x["material_id"]]
+        assert x["clip"]["scale"] == {"x": 1.0, "y": 1.0}
+        blur = [canv[r] for r in x["extra_material_refs"] if r in canv]
+        if cid_clips.is_16x9(m["width"], m["height"]):
+            assert not blur
+        else:
+            odd += 1
+            assert blur and blur[0]["type"] == "canvas_blur" and blur[0]["blur"] > 0
+    assert odd
+    rep = cid_clips.load_report(tmp_path / "_capcut_draft_studio" / "cid-khai-bao.json")
+    assert rep.fit == "blur" and all(e.width and e.height for e in rep.entries)
 
 
 def test_draft_without_cid_has_no_cid_track_or_report(tmp_path, monkeypatch):
@@ -303,8 +348,13 @@ def _volume(path: Path, start: float, dur: float) -> float:
     return float(re.search(r"max_volume: (-?[\d.]+) dB", out.stderr).group(1))
 
 
-def test_render_then_scan_finds_exact_marks(tmp_path):
-    pool = _project(tmp_path, 14, 6.0)
+@pytest.mark.parametrize("fit", ["fill", "blur"])
+def test_render_then_scan_finds_exact_marks(tmp_path, fit):
+    _project(tmp_path, 14, 6.0)
+    pool = tmp_path / "pool_doc"            # chỉ clip dọc, như kho UZU
+    pool.mkdir()
+    _clip(pool / "CS02052 (3329) - Shrine with Jesus cross.mp4", "testsrc2", 9, size="180x320")
+    _clip(pool / "CS04703 (105) - POV hidden church.mp4", "mandelbrot", 7, size="144x256")
     from capcut_draft_studio import cid_scan, render
     from capcut_draft_studio.media import scan_assets, validate
     from capcut_draft_studio.subtitles import build_srt
@@ -313,7 +363,7 @@ def test_render_then_scan_finds_exact_marks(tmp_path):
                  gap_mode="fixed", enable_claim=False, image_anim="zoom_in",
                  enable_bgm=False, render_res="360", render_preset="ultrafast",
                  enable_cid_clips=True, cid_pool_dir=pool, cid_clip_count=2,
-                 cid_clip_min=8, cid_clip_max=8, cid_ma_tap="EP7")
+                 cid_clip_min=8, cid_clip_max=8, cid_ma_tap="EP7", cid_fit=fit)
     assets = scan_assets(s, lambda m: None)
     plan = validate(s, assets, lambda m: None)
     out = tmp_path / "_render" / "ep.mp4"
@@ -323,12 +373,23 @@ def test_render_then_scan_finds_exact_marks(tmp_path):
                     log=lambda m: None).run()
     rep = cid_clips.load_report(cid_clips.sidecar(out))
     assert rep.source == "render" and len(rep.entries) == 2
+    assert rep.fit == fit
     for e in rep.entries:
         # tiếng của clip (sine 1000 Hz) không lọt ra: giọng đọc mẫu là im lặng
-        assert _volume(out, e.start + 0.5, 6.0) < -80
+        assert _volume(out, e.start + 0.5, 5.0) < -80
+        if "Shrine" in e.title:
+            # clip dọc phủ kín khung: không còn hai dải đen hai bên
+            png = tmp_path / f"f{e.start}.png"
+            subprocess.run([FF, "-loglevel", "error", "-y", "-ss", str(e.start + 2), "-i",
+                            str(out), "-frames:v", "1", str(png)], check=True)
+            from PIL import Image, ImageStat
+            im = Image.open(png).convert("L")
+            w, h = im.size
+            for box in ((0, 0, w // 10, h), (w - w // 10, 0, w, h)):
+                assert ImageStat.Stat(im.crop(box)).mean[0] > 20
     # dò lại trên mp4: có khai báo → đúng chỗ; khai báo sai → dò keyframe; không có → cả ngách
     wrong = cid_clips.Report([cid_clips.Entry(e.title, e.start + 20, e.end + 20, e.path)
-                              for e in rep.entries], rep.total, "draft", "EP7")
+                              for e in rep.entries], rep.total, "draft", "EP7", fit=fit)
     for hint, pool_dir in ((rep, None), (wrong, None), (None, pool)):
         got = cid_scan.scan_report(out, hint, pool_dir, "EP7", log=lambda m: None)
         assert [(e.title, e.start, e.end) for e in got.entries] == \
@@ -357,3 +418,29 @@ def test_ui_settings_clamp_cid_values(tmp_path):
     data["cid_pool_dir"] = str(tmp_path / "missing")
     with pytest.raises(BuildError, match="_CID-Pool"):
         App.make_settings(fake, data, log=lambda m: None)
+
+
+def test_flat_frames_never_count_as_a_cid_match():
+    """0.10.1: một cảnh ảnh màu trơn từng khớp nhầm khung tối của một clip CID."""
+    from capcut_draft_studio import cid_scan
+    W, H = cid_scan.W, cid_scan.H
+    r = random.Random(1)
+    # số đo thật: cảnh ảnh màu trơn độ lệch ~4, khung tối của clip CS03571 ~7.6
+    scene = bytes([40 + r.randint(-6, 6) for _ in range(W * H)])
+    dark = bytes([40 + r.randint(-13, 13) for _ in range(W * H)])
+    rich = bytes([(i * 37) % 256 for i in range(W * H)])
+    assert cid_scan.Bank([(0, 1.0, dark)]).diffs(scene)[0] < cid_scan.MATCH   # "giống" nhau
+    assert cid_scan._flat(scene) and cid_scan._flat(dark) and not cid_scan._flat(rich)
+    bank = cid_scan.Bank([(0, 1.0, dark), (0, 2.0, rich)])
+    assert bank.flat == [True, False]
+    assert cid_scan._votes([(10.0, scene)], bank) == {}         # khung trơn: không phiếu
+    assert cid_scan._votes([(11.0, rich)], bank) == {0: [9.0]}  # khung có chi tiết: có phiếu
+
+
+def test_scan_geometry_matches_how_the_clip_was_fitted(tmp_path):
+    from capcut_draft_studio import cid_scan
+    v = _clip(tmp_path / "v.mp4", "testsrc2", 2, size="180x320")
+    h = _clip(tmp_path / "h.mp4", "testsrc2", 2, size="320x180")
+    assert cid_scan.geometry(h, "fill") == ("", "") == cid_scan.geometry(h, "blur")
+    assert cid_scan.geometry(v, "fill") == (cid_scan.FILL_CROP, "")
+    assert cid_scan.geometry(v, "blur") == ("", "crop=ih*180/320:ih")

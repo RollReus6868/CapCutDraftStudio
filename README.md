@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.10.0
+# CapCut Draft Studio 0.10.1
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -80,6 +80,22 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
 
 ---
 
+## Mới ở 0.10.1
+
+- **Clip CID dọc (9:16) dùng được**: kho clip CID phần lớn là clip dọc, bản 0.9.0–0.10.0
+  bỏ qua hết nên báo "chỉ có 1 clip dùng được". Giờ clip không phải 16:9 được làm vừa
+  khung 16:9, không viền đen, theo ô **Clip không phải 16:9** ở trang Claim CID:
+  **Phóng to lấp đầy khung** (mặc định — cắt bớt trên–dưới, giống kéo phóng trong
+  CapCut) hoặc **Giữ trọn hình, hai bên nền mờ** (Nền → Mờ của CapCut). Áp cho cả draft
+  CapCut lẫn file mp4 render bằng ffmpeg; "Dò mốc trên file MP4" nhận ra cả hai kiểu.
+- **Luật & quy trình kênh CID ngay trong tool**: thẻ mới cuối trang Claim CID — 6 luật
+  vàng, 7 bước làm mỗi video (đăng Unlisted / Public, điền tab 1 và tab 2), 3 điều
+  cấm sau khi đăng, lỗi thường gặp trên bảng, checklist 30 giây; ô lưu link bảng Google
+  Sheet sản xuất (chỉ lưu trên máy) + nút **Mở bảng**.
+- Dò mốc chắc hơn: khung hình trơn (ảnh màu đơn, cảnh mờ dần) không còn bị nhận nhầm là
+  clip CID.
+- Bản phát hành chỉ dựng bộ cài **Windows** (macOS dựng lại khi cần).
+
 ## Mới ở 0.10.0
 
 - **Nhạc và hiệu ứng âm thanh tự đặt theo file.** Bật ở *Cài đặt → Nâng cao → Nhạc & âm thanh
@@ -107,7 +123,7 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
   đầu / 15% cuối video, rải đều, hai clip cách nhau ít nhất 30 giây, không đè intro,
   quảng cáo, outro; tràn màn hình, tốc độ gốc, không lật / đổi màu / hiệu ứng / chuyển
   cảnh; **tắt tiếng clip** (giọng đọc và nhạc nền vẫn chạy); **phụ đề, đồ họa chữ, logo,
-  claim tắt** trong lúc clip hiện. Clip không phải 16:9 bị bỏ qua. Trong CapCut clip nằm
+  claim tắt** trong lúc clip hiện. Clip không phải 16:9 bị bỏ qua (từ 0.10.1: làm vừa khung). Trong CapCut clip nằm
   trên track `cid_clip`. Áp cho cả draft CapCut lẫn file mp4 render bằng ffmpeg.
 - **Khai báo sẵn cho tab Da_Dang_Claim**: trang Claim CID hiện Title Clip CID (đúng tên
   file), Start, End, Ma_Tap; nút **Chép dòng cho Google Sheet** chép đủ 6 cột A–F (kèm

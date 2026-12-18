@@ -1238,6 +1238,72 @@ def _grid_fields(app, card, th, specs, per_row: int = 4):
 # 2b. CLAIM CID (0.9.0) — gắn clip CID + khai báo tab Da_Dang_Claim
 # =========================================================================== #
 CID_COUNT_CHOICES = (("2", "2 clip mỗi video"), ("3", "3 clip mỗi video"))
+CID_FIT_CHOICES = (("fill", "Phóng to lấp đầy khung"),
+                   ("blur", "Giữ trọn hình, nền mờ"))
+
+#: Luật + quy trình kênh CID — hiện ngay trên trang Claim CID (0.10.1).
+#: Dòng VIẾT HOA HẾT = tiêu đề mục.
+CID_RULES = """SÁU LUẬT VÀNG KHI GẮN CLIP CID (tool tự làm khi bật "Gắn clip CID")
+1. Số clip: 2–3 clip KHÁC NHAU mỗi video, không dùng lặp một clip hai lần.
+2. Thời lượng: mỗi đoạn 4–20 giây; cắt ngắn thì phải LỚN HƠN 5 giây (End − Start > 5),
+   khuyến nghị 6–18 giây. Tool: số giây chẵn, bắt đầu đúng tròn giây.
+3. Vị trí: KHÔNG đặt trong 15% đầu và 15% cuối video, KHÔNG đặt hai clip liền kề.
+   Tool rải đều ở giữa, cách nhau ít nhất 30 giây, không đè intro / quảng cáo / outro.
+4. Hình ảnh: tràn màn hình 16:9, KHÔNG viền đen. CẤM lật ngang/dọc, đổi màu/bộ lọc,
+   chỉnh tốc độ, chèn chữ hay khung che clip. Clip dọc (9:16) được làm vừa khung
+   theo ô "Clip không phải 16:9". Phụ đề, chữ trên hình, logo tắt trong lúc clip hiện.
+5. Âm thanh: tắt tiếng hoàn toàn (mute 100%) âm gốc của clip; giữ giọng đọc, nhạc nền.
+6. Tên clip: đúng tên file gốc (cột B tab Da_Dang_Claim có Dropdown — tên tool chép
+   sang khớp nguyên văn; lỡ báo lỗi thì chọn lại từ Dropdown). KHÔNG đổi tên file trong
+   _CID-Pool, KHÔNG chia sẻ clip ra ngoài đơn vị.
+
+QUY TRÌNH MỖI VIDEO KÊNH CID
+Bước 1. Trang này: tích "Gắn clip CID", chọn thư mục ngách của kênh (một lần, rồi
+        "Lưu cài đặt kênh"). Gõ Ma_Tap của video (vd EP001).
+Bước 2. KIỂM TRA (nhật ký báo trước clip nào ở phút nào) → TẠO PROJECT.
+Bước 3. Mở draft trong CapCut → Export. Không chỉnh gì trên track cid_clip.
+        Có sửa timeline → bấm "Dò mốc trên file MP4…" chọn file vừa xuất.
+Bước 4. Đăng YouTube đúng chế độ:
+        • kênh cũ / kênh mạnh: Không công khai (Unlisted) trước, chờ YouTube Studio
+          nhận claim CID rồi mới bật Công khai;
+        • kênh mới: Công khai (Public) luôn;
+        • TUYỆT ĐỐI KHÔNG để Riêng tư (Private).
+Bước 5. Tab 1 San_Xuat_Va_Dang: cột G (Trang_Thai) chọn Unlisted_Cho_CID hoặc
+        Da_Cong_Khai; cột H dán link YouTube (thấy Thumbnail hiện ở cột I).
+Bước 6. Trang này: dán link vào ô "Link YouTube" → "Chép dòng cho Google Sheet" →
+        tab 2 Da_Dang_Claim, bấm ô cột A hàng trống đầu tiên (từ hàng 4) → Ctrl+V.
+        Đủ 6 cột A–F; ĐỂ TRỐNG cột G (Trạng thái đồng bộ).
+Bước 7. Sau 10 phút: cột G tab 2 hiện "Đã gửi đối tác (…)", cột N tab 1 hiện
+        Da_Gui_CID. Video Unlisted: YouTube Studio báo nhận claim → bật Public và đổi
+        cột G tab 1 thành Da_Cong_Khai.
+Kênh Chuẩn (Loai_Kenh = Chuan): KHÔNG tích "Gắn clip CID"; chỉ điền tab 1 (cột G, H),
+cột N tự báo Khong_Ap_Dung. Không cần tab 2, tab 3.
+Tab 3 Update_ID_Claim: chỉ dùng khi được yêu cầu cập nhật lại ID claim cho video cũ
+(video_url, clip_code_and_title, start, end; để trống cột xanh lá).
+
+BA ĐIỀU TUYỆT ĐỐI CẤM SAU KHI ĐÃ ĐĂNG VIDEO CID
+1. CẤM cắt ghép, chỉnh sửa, làm mờ video trên YouTube Studio (lệch mốc claim).
+2. CẤM khiếu nại (Dispute), phản đối hay tìm cách gỡ claim CID.
+3. CẤM xoá hoặc sửa các dòng đã báo "Đã gửi đối tác" trên bảng.
+
+LỖI THƯỜNG GẶP TRÊN BẢNG
+• "LỖI: Clip không thuộc danh sách…" → bấm Dropdown cột B chọn đúng tên clip, xoá
+  chữ LỖI ở cột xanh lá, hệ thống tự gửi lại sau 10 phút.
+• "LỖI: thời lượng <= 5s…" → End − Start ≤ 5 giây, Start > End hoặc sai định dạng
+  giờ. Soi lại trên file MP4 ("Dò mốc trên file MP4…"), sửa, xoá chữ LỖI.
+• Cột trạng thái trống quá 15 phút → cột A phải là link bắt đầu bằng https:// và đủ
+  4 cột A, B, C, D (hàng 3 VI_DU_MAU luôn bị bỏ qua).
+• Dán link mà không hiện Thumbnail → link cột H tab 1 phải có mã video 11 ký tự
+  (watch?v=…, youtu.be/… hoặc shorts/…), không xoá công thức cột I.
+
+CHECKLIST 30 GIÂY TRƯỚC KHI XONG
+☐ Tab 1: đúng Trang_Thai (cột G), đúng link (cột H), thấy Thumbnail ở cột I.
+☐ Kênh CID: 2–3 clip khác nhau, mỗi clip > 5 giây, tránh 15% đầu/cuối, tràn màn
+  hình, mute 100% (tool đã làm — xem nhật ký / bảng khai báo ở trên).
+☐ Mốc Start–End lấy trên file MP4 thành phẩm; đăng đúng chế độ, không Private.
+☐ Tab 2: đủ từng clip từ hàng 4, Ma_Tap khớp tab 1, cột G để trống → sau 10 phút
+  thấy "Đã gửi đối tác"."""
+
 CID_COLS = [
     ("title", "Title Clip CID (cột B)", 460, "w"),
     ("start", "Start (cột C)", 110, "center"),
@@ -1287,6 +1353,10 @@ def build_cid(app):
     field_row(opts, th, "Ma_Tap", app.vars["cid_ma_tap"], width=18,
               hint="Mã tập ở cột A tab 1 — trống = tên project").grid(
         row=1, column=3, sticky="new")
+    labeled_combo(opts, th, "Clip không phải 16:9 (clip dọc…)", app.vars["cid_fit"],
+                  CID_FIT_CHOICES, fallback="fill", width=24,
+                  hint="Lấp đầy = cắt bớt trên–dưới").grid(
+        row=2, column=0, sticky="new", padx=(0, 16), pady=(12, 0))
     field_row(opts, th, "Mỗi clip dài ít nhất (giây)", app.vars["cid_clip_min"],
               hint="6–18, mặc định 8").grid(row=2, column=2, sticky="new", padx=(0, 16),
                                              pady=(12, 0))
@@ -1294,14 +1364,12 @@ def build_cid(app):
               hint="6–18, mặc định 15").grid(row=2, column=3, sticky="new", pady=(12, 0))
     app.cid_pool_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=560,
                                  justify="left")
-    app.cid_pool_lbl.grid(row=2, column=0, columnspan=2, sticky="nw", pady=(14, 0))
-    ttk.Label(opts, text="Tool tự làm đủ 6 luật: 2–3 clip khác nhau · mỗi đoạn số giây chẵn, "
-                         "bắt đầu tròn giây (End − Start > 5 giây) · không nằm trong 15% đầu "
-                         "và 15% cuối video, hai clip cách nhau ít nhất "
-                         f"{cid_clips.MIN_GAP} giây · tràn màn hình, không lật / đổi màu / "
-                         "đổi tốc độ / hiệu ứng · tắt tiếng clip, giữ giọng đọc và nhạc nền · "
-                         "phụ đề, đồ họa chữ, logo tắt trong lúc clip hiện. Clip không phải "
-                         "16:9 bị bỏ qua.",
+    app.cid_pool_lbl.configure(wraplength=230)
+    app.cid_pool_lbl.grid(row=2, column=1, sticky="nw", padx=(0, 16), pady=(14, 0))
+    ttk.Label(opts, text="Tool tự làm đủ 6 luật vàng (xem thẻ \"Luật & quy trình kênh CID\" "
+                         "bên dưới): 2–3 clip khác nhau · số giây chẵn > 5 giây · tránh 15% đầu "
+                         "/ cuối, cách nhau ≥ 30 giây · tràn khung 16:9 không viền đen · tắt "
+                         "tiếng clip · tắt phụ đề, chữ, logo trong lúc clip hiện.",
               style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
         row=3, column=0, columnspan=4, sticky="w", pady=(14, 0))
 
@@ -1356,12 +1424,76 @@ def build_cid(app):
                         "Da_Cong_Khai (kênh mới) và dán link vào cột H.",
               style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
         row=5, column=0, sticky="w", pady=(12, 0))
+    _cid_rules_card(app, host)
     th.on_change(lambda c: _cid_paint(app))
     for key in ("input_dir", "cid_pool_dir"):
         app.vars[key].trace_add("write", lambda *_: app.root.after_idle(
             lambda: (refresh_cid(app), _cid_pool_info(app))))
     refresh_cid(app)
     _cid_pool_info(app)
+
+
+def _cid_rules_card(app, host):
+    th = app.theme
+    card = Card(host, th, "Luật & quy trình kênh CID",
+                "Tóm tắt tài liệu vận hành của đơn vị — đọc lại khi cần.",
+                accent="cid", icon="book-open")
+    card.grid_in(row=2, column=0, sticky="ew", pady=(14, 0))
+    card.columnconfigure(0, weight=1)
+    link = ttk.Frame(card, style="Surface.TFrame")
+    link.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+    link.columnconfigure(0, weight=1)
+    ttk.Label(link, text="Link bảng Google Sheet sản xuất (lưu trên máy này)",
+              style="Field.TLabel").grid(row=0, column=0, sticky="w")
+    ttk.Entry(link, textvariable=app.vars["cid_sheet_url"]).grid(row=1, column=0,
+                                                                 sticky="ew", pady=(5, 0))
+    ttk.Button(link, text="Mở bảng", style="Secondary.TButton",
+               command=lambda: _cid_open_sheet(app)).grid(row=1, column=1, padx=(10, 0),
+                                                          pady=(5, 0))
+    c = th.c
+    lines = CID_RULES.splitlines()
+    txt = tk.Text(card, wrap="word", bd=0, highlightthickness=0, bg=c["surface"],
+                  fg=c["text_dim"], font=th.f_base, padx=4, pady=4, height=len(lines) + 2,
+                  selectbackground=c["select_bg"], cursor="arrow")
+    txt.grid(row=1, column=0, sticky="ew")
+    txt.insert("1.0", CID_RULES)
+    txt.tag_configure("head", foreground=c["text"], font=th.f_bold, spacing1=10)
+    for i, line in enumerate(lines, start=1):
+        if line and line.split(" (")[0] == line.split(" (")[0].upper() and not \
+                line.startswith((" ", "•", "☐")) and not line[0].isdigit():
+            txt.tag_add("head", f"{i}.0", f"{i}.end")
+    txt.configure(state="disabled")
+    n_head = len(txt.tag_ranges("head")) // 2
+
+    def fit_height(_e=None):
+        # cao đúng bằng số dòng đang hiện (kể cả dòng tự xuống) để không bị cắt chữ
+        try:
+            if txt.winfo_width() < 400:     # chưa xếp xong: đếm lúc này ra hàng nghìn dòng
+                return
+            n = txt.count("1.0", "end", "displaylines")
+            n = n[0] if isinstance(n, tuple) else n
+            # + chỗ cho khoảng cách trên mỗi tiêu đề (spacing1) và lề dưới
+            n = min(int(n or 0), 3 * len(lines)) + n_head + 1
+            if n != int(txt.cget("height")):
+                txt.configure(height=n)
+        except tk.TclError:
+            pass
+
+    txt.bind("<Configure>", fit_height)
+    app.cid_rules_txt = txt
+    th.on_change(lambda cc: (txt.configure(bg=cc["surface"], fg=cc["text_dim"],
+                                           selectbackground=cc["select_bg"]),
+                             txt.tag_configure("head", foreground=cc["text"])))
+
+
+def _cid_open_sheet(app):
+    url = str(app.vars["cid_sheet_url"].get() or "").strip()
+    if not url.startswith(("https://", "http://")):
+        messagebox.showinfo("Chưa có link", "Dán link bảng Google Sheet sản xuất (bắt đầu "
+                                            "bằng https://) vào ô bên cạnh trước.")
+        return
+    import webbrowser
+    webbrowser.open(url)
 
 
 def _cid_paint(app):
@@ -2128,7 +2260,9 @@ _CID-Pool/ (vd _CID-Pool/1. Kinh thánh). Mỗi lần TẠO PROJECT tool chọn
     cảnh; tiếng của clip TẮT HẲN, giọng đọc và nhạc nền vẫn chạy;
   • phụ đề, đồ họa chữ, logo, claim tắt trong lúc clip hiện;
   • tên khai báo = đúng tên file (giữ nguyên tên gốc trong kho).
-Clip không phải 16:9 bị bỏ qua. Trong CapCut clip nằm trên track
+Clip dọc 9:16 (hay 4:3…) được làm vừa khung 16:9 theo ô "Clip không
+phải 16:9": phóng to lấp đầy (cắt trên–dưới, mặc định) hoặc giữ trọn
+hình với nền mờ hai bên. Trong CapCut clip nằm trên track
 cid_clip — ĐỪNG chỉnh màu, tốc độ hay lật clip trên track này.
 
 Khai báo: sau khi dựng, trang Claim CID hiện sẵn các dòng cho tab
@@ -2144,6 +2278,8 @@ Render bằng engine CapCut trong trang Render thì tool tự dò sau khi xuất
 Sau khi đăng YouTube: dán link vào ô "Link YouTube", bấm "Chép dòng cho
 Google Sheet", mở tab Da_Dang_Claim, bấm ô cột A của hàng trống đầu tiên
 (từ hàng 4) rồi Ctrl+V. Cột G để trống.
+Đủ luật, quy trình đăng, 3 điều cấm và lỗi thường gặp: xem thẻ "Luật &
+quy trình kênh CID" cuối trang Claim CID.
 
 
 RENDER VIDEO  (trang Render video)
