@@ -30,17 +30,22 @@ FF = shutil.which("ffmpeg")
 # --------------------------------------------------------------------------- #
 # phần thuần
 # --------------------------------------------------------------------------- #
-def test_time_format_follows_video_length():
-    assert fmt_time(972, long=False) == "16:12"
-    assert fmt_time(972, long=True) == "00:16:12"
-    assert fmt_time(3725, long=True) == "01:02:05"
-    assert fmt_time(5, long=False) == "00:05"
-    assert not cid_clips.is_long(3599.4) and cid_clips.is_long(3600) and cid_clips.is_long(5000)
-    rep = cid_clips.Report([cid_clips.Entry("CS1 (1) - a", 972, 983)], 3500.0, "draft", "EP001")
+def test_time_format_follows_each_mark_v28():
+    """Quy chuẩn UZU v2.8: định dạng theo TỪNG MỐC, không theo độ dài video."""
+    assert fmt_time(972) == "16:12"
+    assert fmt_time(5) == "00:05"
+    assert fmt_time(1065) == "17:45" and fmt_time(2867) == "47:47"   # ví dụ trong tài liệu
+    assert fmt_time(3599) == "59:59"
+    assert fmt_time(3600) == "01:00:00"
+    assert fmt_time(3735) == "01:02:15"
+    # video dài hơn 1 tiếng: mốc dưới 60 phút vẫn bỏ "00:"; một clip vắt qua mốc 60:00
+    rep = cid_clips.Report([cid_clips.Entry("CS1 (1) - a", 1065, 1076),
+                            cid_clips.Entry("CS2 (2) - b", 3595, 3605)], 3625.0, "draft",
+                           "EP001")
     assert rep.rows("https://youtu.be/abcdefghijk") == [
-        ["https://youtu.be/abcdefghijk", "CS1 (1) - a", "16:12", "16:23", "", "EP001"]]
-    rep.total = 3720.0
-    assert rep.tsv() == "\tCS1 (1) - a\t00:16:12\t00:16:23\t\tEP001"
+        ["https://youtu.be/abcdefghijk", "CS1 (1) - a", "17:45", "17:56", "", "EP001"],
+        ["https://youtu.be/abcdefghijk", "CS2 (2) - b", "59:55", "01:00:05", "", "EP001"]]
+    assert rep.tsv().splitlines()[0] == "\tCS1 (1) - a\t17:45\t17:56\t\tEP001"
 
 
 def test_clip_code_and_title():
@@ -131,8 +136,9 @@ def test_settings_and_persisted_keys():
     for key in ("enable_cid_clips", "cid_pool_dir", "cid_clip_count", "cid_clip_min",
                 "cid_clip_max"):
         assert key in config.DEFAULT_CHANNEL_KEYS
+    assert (s.cid_clip_min, s.cid_clip_max) == (6, 10)       # v2.8: khuyến nghị 5,5–10 s
     s.cid_clip_min, s.cid_clip_max, s.cid_clip_count = 25, 2, 7
-    assert cid_clips.settings_lengths(s) == (3, 6, 18)
+    assert cid_clips.settings_lengths(s) == (3, 6, 20)
 
 
 def test_report_roundtrip_and_files(tmp_path):
@@ -441,7 +447,7 @@ def test_ui_settings_clamp_cid_values(tmp_path):
             "cid_ma_tap": " EP002 "}
     s = App.make_settings(fake, data, log=lambda m: None)
     assert (s.enable_cid_clips, s.cid_clip_count, s.cid_clip_min, s.cid_clip_max,
-            s.cid_ma_tap) == (True, 2, 6, 18, "EP002")
+            s.cid_ma_tap) == (True, 2, 6, 20, "EP002")
     data["cid_pool_dir"] = str(tmp_path / "missing")
     with pytest.raises(BuildError, match="_CID-Pool"):
         App.make_settings(fake, data, log=lambda m: None)
@@ -472,3 +478,90 @@ def test_scan_geometry_matches_how_the_clip_was_fitted(tmp_path):
     assert cid_scan.geometry(v, "fill") == (cid_scan.FILL_CROP, "")
     assert cid_scan.geometry(v, "blur") == ("", "crop=ih*180/320:ih")
     assert cid_scan.geometry(v, "black") == cid_scan.geometry(v, "blur")
+
+
+# --------------------------------------------------------------------------- #
+# 0.10.3 — quy chuẩn v2.8, quy tắc 4: clip hợp ngữ cảnh, né lời nhạy cảm
+# --------------------------------------------------------------------------- #
+def test_title_keywords_strip_code_and_add_synonyms():
+    from capcut_draft_studio import cid_context as cx
+    kw = cx.title_keywords("CS00960 (394) - Exploring the majestic Cologne Cathedral")
+    assert "exploring" not in kw and "the" not in kw and "cs00960" not in kw
+    assert {"cologne", "cathedral"} <= set(kw)
+    assert "catedral" in kw["cathedral"] and "nhà thờ chính tòa" in kw["cathedral"]
+    kw = cx.title_keywords("CS02450_32 - Gothic and Venus candles in unique setting")
+    assert "candles" in kw and "vela" in kw["candles"] and "unique" not in kw
+    kw = cx.title_keywords("VRL-VVV685-1608365 - Lightning strikes over a courtyard")
+    assert "lightning" in kw and "vrl" not in kw
+
+
+def _narr(scenes, titles):
+    from capcut_draft_studio import cid_context as cx
+    vocab = {}
+    for t in titles:
+        for k, f in cx.title_keywords(t).items():
+            vocab.setdefault(k, set()).update(f)
+    return cx.Narration([cx.Scene(a, b, txt) for a, b, txt in scenes], vocab)
+
+
+def test_place_prefers_matching_narration_and_avoids_sensitive_lines():
+    from capcut_draft_studio import cid_context as cx
+    titles = ["CS1 (1) - Exploring the majestic Cologne Cathedral",
+              "CS2 (2) - Person finds comfort in a pink Bible",
+              "CS3 (3) - Riding a quad bike through vast desert dunes at sunset",
+              "CS4 (4) - Lightning strikes over a courtyard during a storm"]
+    scenes = [(t, t + 10, "Một câu dẫn chuyện bình thường.") for t in range(0, 1000, 10)]
+    scenes[25] = (250, 260, "Pablo entró en la catedral de Colonia.")      # slot 1
+    scenes[48] = (480, 490, "He opened his Bible and found comfort.")      # slot 2
+    scenes[50] = (500, 510, "Then they murdered the prophet.")            # nhạy cảm
+    scenes[75] = (750, 760, "Giữa sa mạc, đoàn người đi tới.")             # slot 3
+    narr = _narr(scenes, titles)
+    lo, hi = 160, 840
+    picks = cx.place(titles, [8, 8, 8, 8], 3, narr, [(0, 1000)], lo, hi, 30, [3, 2, 1, 0])
+    assert [p.index for p in picks] == [0, 1, 2]
+    assert picks[0].matched == ["cathedral", "cologne"]
+    assert picks[1].matched == ["bible", "comfort"] and picks[2].matched == ["desert"]
+    for p in picks:
+        # nằm gần câu nhắc tới clip (±15 s) …
+        assert any(abs(p.start - a) <= 25 for a, _, txt in scenes if "Một câu" not in txt)
+        # … và cách câu nhạy cảm (500–510) hơn 30 s
+        assert p.start + 8 + 30 <= 500 or p.start - 30 >= 510
+        assert p.sensitive == []
+    assert "catedral" in picks[0].context
+    # không có câu nào khớp → vẫn rải đều, đánh dấu chưa khớp
+    flat = _narr([(t, t + 10, "Một câu dẫn chuyện.") for t in range(0, 1000, 10)], titles)
+    picks = cx.place(titles, [8, 8, 8, 8], 3, flat, [(0, 1000)], lo, hi, 30, [3, 2, 1, 0])
+    assert len(picks) == 3 and all(p.matched == [] for p in picks)
+    third = (hi - lo) / 3
+    assert all(lo + i * third <= p.start <= lo + (i + 1) * third for i, p in enumerate(picks))
+    assert cid_clips.context_note([], []).startswith("CHƯA khớp")
+    assert "nhạy cảm" in cid_clips.context_note(["bible"], ["murdered"])
+
+
+def test_draft_puts_the_matching_clip_where_the_narration_mentions_it(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 40, 6.0)
+    # cảnh 20 (giữa video) nhắc tới nhà thờ chính tòa Cologne
+    (tmp_path / "Texts" / "20.txt").write_text("Paul walked into the great cathedral of "
+                                               "Cologne.", encoding="utf-8")
+    (tmp_path / "Texts" / "21.txt").write_text("They killed him there.", encoding="utf-8")
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import scan_assets, validate
+    logs: list[str] = []
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 gap_mode="fixed", enable_claim=False, enable_cid_clips=True,
+                 cid_pool_dir=pool, enable_subtitles=False)
+    assets = scan_assets(s, logs.append)
+    plan = validate(s, assets, logs.append)
+    build(s, assets, plan, logs.append)
+    rep = cid_clips.load_report(tmp_path / "_capcut_draft_studio" / "cid-khai-bao.json")
+    cath = [e for e in rep.entries if "Cathedral" in e.title]
+    assert cath and cath[0].matched == ["cathedral", "cologne"]
+    s20 = next(p for p in plan if p.number == 20)
+    assert abs(cath[0].start - s20.start) <= 20
+    assert "cathedral" in cath[0].context.lower()
+    for e in rep.entries:
+        assert e.matched is not None
+    assert any("CHƯA khớp" in m for m in logs if m.startswith("[WARN]")) or \
+        all(e.matched for e in rep.entries)

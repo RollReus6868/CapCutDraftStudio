@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.10.2
+# CapCut Draft Studio 0.10.3
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,26 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.10.3 — quy chuẩn CID v2.8 của UZU (19/12/2026)
+
+- **Mốc thời gian theo TỪNG MỐC** (quy tắc 1): mốc dưới 60:00 ghi `MM:SS` (vd `17:45`,
+  kể cả khi video dài hơn 1 tiếng), chỉ mốc từ 1:00:00 mới ghi `HH:MM:SS` (`01:02:15`).
+  Trước đây tool ghi `HH:MM:SS` cho mọi mốc của video dài từ 60 phút.
+- **Độ dài clip** (quy tắc 3): 5–20 giây, > 5 giây, khuyến nghị 5,5–10 giây → tool cho
+  chỉnh 6–20 giây, mặc định mới 6–10 giây (máy đã lưu số cũ thì giữ số cũ — nên đặt
+  lại "Dài nhất" = 10).
+- **Clip hợp ngữ cảnh** (quy tắc 4): tool đọc lời thoại (Texts / manifest / Excel), ưu
+  tiên đặt clip đúng lúc lời thoại nhắc tới hình của clip (từ khoá trong tên clip,
+  có từ đồng nghĩa Anh / Tây Ban Nha / Việt), né ±30 giây quanh lời nhạy cảm chính
+  sách. Bảng khai báo có cột **Ngữ cảnh** ("khớp lời thoại: cathedral" hoặc "CHƯA
+  khớp — thêm 1–2 câu dẫn"), bấm một dòng để xem lời thoại quanh chỗ chèn; nhật ký
+  báo [WARN] cho clip chưa khớp. Tool không hiểu nghĩa câu — luôn tự xem lại.
+- **Thẻ "Luật & quy trình kênh CID" viết lại theo v2.8**: 5 quy tắc, khoá cứng Hẹn lịch
+  (luôn Không công khai, chỉ Hẹn lịch / Công khai khi cột kết quả duyệt XANH LÁ), bảng
+  màu Trang_Thai_Net_CID, nhãn Dropdown cột Trang_Thai mới, ô Start / End để Văn bản
+  thuần, ghim bình luận khi còn Không công khai.
+- Kiểu "Giữ trọn hình, nền đen" ghi rõ là TRÁI quy chuẩn v2.8 (không để viền đen).
 
 ## Mới ở 0.10.2
 

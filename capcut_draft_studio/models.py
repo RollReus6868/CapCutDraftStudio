@@ -153,8 +153,8 @@ class Settings:
     #: thư mục NGÁCH trong _CID-Pool/ (vd "_CID-Pool/1. Kinh thánh") — mỗi kênh một ngách
     cid_pool_dir: Path | None = None
     cid_clip_count: int = 3          # 2 hoặc 3 clip mỗi video
-    cid_clip_min: int = 8            # độ dài mỗi đoạn (giây nguyên), kẹp 6–18
-    cid_clip_max: int = 15
+    cid_clip_min: int = 6            # độ dài mỗi đoạn (giây nguyên), kẹp 6–20 (v2.8: 5–20 s, > 5 s)
+    cid_clip_max: int = 10           # v2.8 khuyến nghị 5,5–10 s
     #: Ma_Tap khai báo ở cột F (trống = tên project)
     cid_ma_tap: str = ""
     #: 0.10.1: clip không phải 16:9 (kho UZU phần lớn là clip dọc): "fill" = phóng to lấp

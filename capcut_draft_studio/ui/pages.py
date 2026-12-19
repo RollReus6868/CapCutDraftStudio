@@ -1244,80 +1244,115 @@ CID_FIT_CHOICES = (("fill", "Phóng to lấp đầy khung"),
 CID_FIT_HINT = {
     "fill": "Phủ kín khung, cắt bớt trên–dưới.",
     "blur": "Clip ở giữa, hai bên là chính clip phóng to + làm mờ.",
-    "black": "Clip ở giữa, hai bên đen. Luật UZU ghi \"không viền đen\".",
+    "black": "Clip ở giữa, hai bên đen — TRÁI quy chuẩn v2.8 (\"không để viền đen 2 bên\").",
 }
 
 #: Luật + quy trình kênh CID — hiện ngay trên trang Claim CID (0.10.1).
 #: Dòng VIẾT HOA HẾT = tiêu đề mục.
-CID_RULES = """SÁU LUẬT VÀNG KHI GẮN CLIP CID (tool tự làm khi bật "Gắn clip CID")
-1. Số clip: 2–3 clip KHÁC NHAU mỗi video, không dùng lặp một clip hai lần.
-2. Thời lượng: mỗi đoạn 4–20 giây; cắt ngắn thì phải LỚN HƠN 5 giây (End − Start > 5),
-   khuyến nghị 6–18 giây. Tool: số giây chẵn, bắt đầu đúng tròn giây.
-3. Vị trí: KHÔNG đặt trong 15% đầu và 15% cuối video, KHÔNG đặt hai clip liền kề.
-   Tool rải đều ở giữa, cách nhau ít nhất 30 giây, không đè intro / quảng cáo / outro.
-4. Hình ảnh: tràn màn hình 16:9, KHÔNG viền đen. CẤM lật ngang/dọc, đổi màu/bộ lọc,
-   chỉnh tốc độ, chèn chữ hay khung che clip. Clip dọc (9:16) được làm vừa khung
-   theo ô "Clip không phải 16:9": phóng to lấp đầy, giữ trọn hình + nền mờ (chỉnh được
-   độ mờ) hoặc giữ trọn hình + nền đen (lưu ý luật ghi "không viền đen").
-   Phụ đề, chữ trên hình, logo tắt trong lúc clip hiện.
-5. Âm thanh: tắt tiếng hoàn toàn (mute 100%) âm gốc của clip; giữ giọng đọc, nhạc nền.
-6. Tên clip: đúng tên file gốc (cột B tab Da_Dang_Claim có Dropdown — tên tool chép
-   sang khớp nguyên văn; lỡ báo lỗi thì chọn lại từ Dropdown). KHÔNG đổi tên file trong
-   _CID-Pool, KHÔNG chia sẻ clip ra ngoài đơn vị.
+CID_RULES = """QUY CHUẨN CID V2.8 CỦA UZU (cập nhật 19/12/2026)
+
+QUY TẮC 1 · MỐC THỜI GIAN — ĐỊNH DẠNG THEO TỪNG MỐC CLIP
+• Mốc dưới 60:00 → BẮT BUỘC ghi MM:SS, bỏ "00:" ở đầu — kể cả khi video dài hơn
+  1 tiếng (vd video 1:00:25, clip ở phút 17 → 17:45; phút 47 → 47:47).
+• Chỉ mốc từ 1:00:00 trở lên mới ghi HH:MM:SS (vd 01:02:15). Tool tự ghi đúng.
+• Lấy mốc trên file video thành phẩm cuối cùng ("Dò mốc trên file MP4…" khi có sửa).
+• Ô Start / End trên bảng luôn để định dạng Văn bản thuần (Plain Text @), nếu không
+  Google Sheets tự đổi 17:45 thành giờ / ngày.
+• Tên clip (Title Clip CID) chép y nguyên 100% bản gốc — tool chép đúng tên file.
+
+QUY TẮC 2 · TRẠNG THÁI YOUTUBE — KHÔNG CÔNG KHAI, KẾT QUẢ DUYỆT, HẸN LỊCH, CÔNG KHAI
+• Upload LUÔN để Không công khai (Unlisted). TUYỆT ĐỐI KHÔNG Riêng tư (Private) và
+  KHÔNG Hẹn lịch (Schedule) sớm: bấm Schedule là YouTube tự chuyển sang Riêng tư,
+  đối tác không kiểm tra / claim được các clip còn lại.
+• Tab 1 có 2 cột khác nhau: Trang_Thai_CID (xanh dương nhạt) = mới GỬI đi, CHƯA
+  được hẹn lịch; Trang_Thai_Net_CID (XANH LÁ) = KẾT QUẢ DUYỆT của đối tác.
+• CHỈ khi cột kết quả duyệt bật XANH LÁ "ĐƯỢC PHÉP HẸN LỊCH / CÔNG KHAI" (100% clip
+  đã có kết quả, 0 clip chờ, ≥ 1 clip đạt) mới Hẹn lịch đúng khung giờ hoặc Công khai,
+  rồi đổi cột Trang_Thai sang "Đã hẹn lịch đăng" hoặc "Đã công khai".
+• Còn BẤT KỲ clip nào chưa có kết quả (kể cả đã 1/3 hay 2/3 đạt) → màu Vàng → GIỮ
+  Không công khai, KHÔNG hẹn lịch.
+• Ghim bình luận mở đầu ngay khi video còn Không công khai (không có đường dẫn ngoài).
+• Cấm sửa / cắt video trong YouTube Studio sau khi đã gửi CID; cấm khiếu nại / gỡ
+  claim sau khi đăng.
+
+QUY TẮC 3 · CHÈN CLIP CID (CẢ CLIP DỌC 9:16) — tool tự làm
+• 2–3 clip KHÁC NHAU mỗi video, không lặp một clip.
+• Mỗi clip 5–20 giây, cắt ngắn vẫn phải > 5 giây, khuyến nghị 5,5–10 giây (tool:
+  số giây chẵn, mặc định 6–10). Tắt tiếng 100%. Không đặt trong 15% đầu / 15% cuối,
+  không đặt các clip sát nhau (tool: cách ít nhất 30 giây).
+• Clip dọc 9:16: ĐƯỢC PHÉP phóng to + cắt khung tràn màn hình 16:9, không để viền đen
+  hai bên (kiểu "Phóng to lấp đầy khung" — đối tác vẫn nhận diện claim bình thường).
+• CẤM: lật hình (flip / mirror), đổi màu hoặc bộ lọc màu nặng, che clip bằng đồ họa /
+  chữ lớn (tool tắt phụ đề, chữ trên hình, logo trong lúc clip hiện).
+
+QUY TẮC 4 · CLIP PHẢI HỢP NGỮ CẢNH & TỰ NHIÊN
+• Không chèn clip "cho có" hay lạc quẻ với mạch truyện (dễ bị từ chối).
+• Chọn clip khớp bối cảnh đoạn video, HOẶC viết thêm 1–2 câu dẫn trong kịch bản nhắc
+  thẳng tới hình ảnh của clip.
+• Tránh ±30 giây quanh lời thoại nhạy cảm chính sách; ưu tiên đoạn dẫn chuyện, miêu
+  tả bối cảnh hoặc chuyển cảnh.
+• Tool hỗ trợ: đọc lời thoại (Texts / manifest / Excel), ưu tiên chỗ lời thoại có từ
+  khoá trong tên clip (church, Bible, desert…, cả tiếng Tây Ban Nha / Việt), né lời
+  nhạy cảm, và ghi cột "Ngữ cảnh" ở bảng trên. Dòng "CHƯA khớp" → thêm câu dẫn vào
+  kịch bản hoặc đổi clip trước khi đăng. Tool không hiểu nghĩa câu: luôn tự xem lại.
+
+QUY TẮC 5 · BẢO MẬT KHO CLIP CID
+• Không chia sẻ file clip hay đường dẫn kho _CID-Pool/ ra ngoài UZU.
+• Chỉ dùng đúng kho được cấp, giữ nguyên 100% tên file khi lưu và khai báo.
 
 QUY TRÌNH MỖI VIDEO KÊNH CID
-Bước 1. Trang này: tích "Gắn clip CID", chọn thư mục ngách của kênh (một lần, rồi
-        "Lưu cài đặt kênh"). Gõ Ma_Tap của video (vd EP001).
-Bước 2. KIỂM TRA (nhật ký báo trước clip nào ở phút nào) → TẠO PROJECT.
-Bước 3. Mở draft trong CapCut → Export. Không chỉnh gì trên track cid_clip.
+Bước 1. Trang này: tích "Gắn clip CID", chọn thư mục ngách (một lần, rồi "Lưu cài
+        đặt kênh"). Gõ Ma_Tap của video (vd EP001).
+Bước 2. KIỂM TRA (nhật ký báo clip nào ở mốc nào, khớp ngữ cảnh chưa) → TẠO PROJECT.
+Bước 3. Mở draft trong CapCut → Export. Không chỉnh gì trên track cid_clip / cid_nen.
         Có sửa timeline → bấm "Dò mốc trên file MP4…" chọn file vừa xuất.
-Bước 4. Đăng YouTube đúng chế độ:
-        • kênh cũ / kênh mạnh: Không công khai (Unlisted) trước, chờ YouTube Studio
-          nhận claim CID rồi mới bật Công khai;
-        • kênh mới: Công khai (Public) luôn;
-        • TUYỆT ĐỐI KHÔNG để Riêng tư (Private).
-Bước 5. Tab 1 San_Xuat_Va_Dang: cột G (Trang_Thai) chọn Unlisted_Cho_CID hoặc
-        Da_Cong_Khai; cột H dán link YouTube (thấy Thumbnail hiện ở cột I).
+Bước 4. Upload YouTube ở chế độ Không công khai (Unlisted) — không Riêng tư, không
+        Hẹn lịch. Ghim bình luận mở đầu.
+Bước 5. Tab 1 San_Xuat_Va_Dang: cột Trang_Thai chọn "Đã đăng Không công khai (chờ
+        CID)"; dán link YouTube (thấy Thumbnail hiện ra).
 Bước 6. Trang này: dán link vào ô "Link YouTube" → "Chép dòng cho Google Sheet" →
         tab 2 Da_Dang_Claim, bấm ô cột A hàng trống đầu tiên (từ hàng 4) → Ctrl+V.
-        Đủ 6 cột A–F; ĐỂ TRỐNG cột G (Trạng thái đồng bộ).
-Bước 7. Sau 10 phút: cột G tab 2 hiện "Đã gửi đối tác (…)", cột N tab 1 hiện
-        Da_Gui_CID. Video Unlisted: YouTube Studio báo nhận claim → bật Public và đổi
-        cột G tab 1 thành Da_Cong_Khai.
-Kênh Chuẩn (Loai_Kenh = Chuan): KHÔNG tích "Gắn clip CID"; chỉ điền tab 1 (cột G, H),
-cột N tự báo Khong_Ap_Dung. Không cần tab 2, tab 3.
-Tab 3 Update_ID_Claim: chỉ dùng khi được yêu cầu cập nhật lại ID claim cho video cũ
-(video_url, clip_code_and_title, start, end; để trống cột xanh lá).
+        Đủ 6 cột A–F (Start / End là Văn bản thuần); ĐỂ TRỐNG cột trạng thái đồng bộ.
+Bước 7. Chờ đối tác duyệt (hệ thống đồng bộ mỗi 10 phút). Chỉ khi Trang_Thai_Net_CID
+        XANH LÁ "ĐƯỢC PHÉP HẸN LỊCH / CÔNG KHAI" mới Hẹn lịch / Công khai và đổi
+        Trang_Thai sang "Đã hẹn lịch đăng" / "Đã công khai".
+Kênh Chuẩn: KHÔNG tích "Gắn clip CID"; chỉ điền tab 1.
+Tab 3 Update_ID_Claim: chỉ dùng khi cần bổ sung ID claim cho video đã đăng trước đó.
 
-BA ĐIỀU TUYỆT ĐỐI CẤM SAU KHI ĐÃ ĐĂNG VIDEO CID
-1. CẤM cắt ghép, chỉnh sửa, làm mờ video trên YouTube Studio (lệch mốc claim).
-2. CẤM khiếu nại (Dispute), phản đối hay tìm cách gỡ claim CID.
-3. CẤM xoá hoặc sửa các dòng đã báo "Đã gửi đối tác" trên bảng.
+BẢNG MÀU CỘT TRANG_THAI_NET_CID (KẾT QUẢ DUYỆT)
+• ĐƯỢC PHÉP HẸN LỊCH / CÔNG KHAI (3/3 clip đạt) → Hẹn lịch / Công khai ngay.
+• ĐƯỢC PHÉP… (2/3 đạt · 1 từ chối — Đã chốt đủ) → Hẹn lịch / Công khai + đọc Note
+  rút kinh nghiệm.
+• ĐƯỢC PHÉP… (1/3 đạt · 2 từ chối — Đã chốt đủ) → Hẹn lịch / Công khai + đọc Note
+  cải thiện.
+• Đang kiểm tra (k/n clip có kết quả, x đạt) — vẫn còn clip chờ → GIỮ KHÔNG CÔNG
+  KHAI, CẤM HẸN LỊCH.
+• Chờ đối tác kiểm tra (0/n clip) → giữ Không công khai, hệ thống tự đồng bộ 10 phút.
+• CẦN XỬ LÝ LẠI — Đối tác trả về (0/n đạt) → CẤM CÔNG KHAI, đọc cột Note. Nếu báo
+  Riêng tư: đổi về Không công khai rồi báo duyệt lại.
+• Không thấy trên File Đối Tác → báo kiểm tra lại danh sách gửi.
 
-LỖI THƯỜNG GẶP TRÊN BẢNG
-• "LỖI: Clip không thuộc danh sách…" → bấm Dropdown cột B chọn đúng tên clip, xoá
-  chữ LỖI ở cột xanh lá, hệ thống tự gửi lại sau 10 phút.
-• "LỖI: thời lượng <= 5s…" → End − Start ≤ 5 giây, Start > End hoặc sai định dạng
-  giờ. Soi lại trên file MP4 ("Dò mốc trên file MP4…"), sửa, xoá chữ LỖI.
-• Cột trạng thái trống quá 15 phút → cột A phải là link bắt đầu bằng https:// và đủ
-  4 cột A, B, C, D (hàng 3 VI_DU_MAU luôn bị bỏ qua).
-• Dán link mà không hiện Thumbnail → link cột H tab 1 phải có mã video 11 ký tự
-  (watch?v=…, youtu.be/… hoặc shorts/…), không xoá công thức cột I.
+NHÃN DROPDOWN CỘT TRANG_THAI (tiếng Việt có dấu)
+Chờ đăng Không công khai · Chờ duyệt · Bản thử nội bộ · Đã đăng Không công khai (chờ
+CID) · Đã hẹn lịch đăng · Đã công khai · Tạm dừng · Hủy.
+Hàng 3 VI_DU_MAU luôn giữ nguyên để tham khảo — nhập dữ liệu thật từ hàng 4.
 
 CHECKLIST 30 GIÂY TRƯỚC KHI XONG
-☐ Tab 1: đúng Trang_Thai (cột G), đúng link (cột H), thấy Thumbnail ở cột I.
-☐ Kênh CID: 2–3 clip khác nhau, mỗi clip > 5 giây, tránh 15% đầu/cuối, tràn màn
-  hình, mute 100% (tool đã làm — xem nhật ký / bảng khai báo ở trên).
-☐ Mốc Start–End lấy trên file MP4 thành phẩm; đăng đúng chế độ, không Private.
-☐ Tab 2: đủ từng clip từ hàng 4, Ma_Tap khớp tab 1, cột G để trống → sau 10 phút
-  thấy "Đã gửi đối tác"."""
+☐ Video upload Không công khai, đã ghim bình luận, KHÔNG Riêng tư / Hẹn lịch.
+☐ 2–3 clip khác nhau, mỗi clip > 5 giây, tránh 15% đầu / cuối, tràn khung, mute 100%.
+☐ Cột "Ngữ cảnh": không còn dòng "CHƯA khớp" (hoặc đã thêm câu dẫn), không gần lời
+  nhạy cảm.
+☐ Mốc theo từng clip: dưới 60:00 ghi MM:SS, từ 1:00:00 ghi HH:MM:SS; ô Văn bản thuần.
+☐ Tab 2 đủ từng clip từ hàng 4, Ma_Tap khớp tab 1 → chỉ Hẹn lịch / Công khai khi cột
+  kết quả duyệt XANH LÁ."""
 
 CID_COLS = [
     ("title", "Title Clip CID (cột B)", 460, "w"),
     ("start", "Start (cột C)", 110, "center"),
     ("end", "End (cột D)", 110, "center"),
-    ("len", "Dài", 70, "center"),
-    ("ma", "Ma_Tap (cột F)", 120, "center"),
+    ("len", "Dài", 60, "center"),
+    ("ma", "Ma_Tap (cột F)", 110, "center"),
+    ("ctx", "Ngữ cảnh (quy tắc 4)", 380, "w"),
 ]
 CID_SOURCE = {
     "draft": "Theo draft vừa dựng — đúng với file xuất từ CapCut nếu bạn không sửa "
@@ -1384,23 +1419,25 @@ def build_cid(app):
     app.vars["cid_fit"].trace_add("write", on_fit)
     on_fit()
     field_row(opts, th, "Mỗi clip dài ít nhất (giây)", app.vars["cid_clip_min"],
-              hint="6–18, mặc định 8").grid(row=2, column=2, sticky="new", padx=(0, 16),
+              hint="6–20, mặc định 6").grid(row=2, column=2, sticky="new", padx=(0, 16),
                                              pady=(12, 0))
     field_row(opts, th, "Dài nhất (giây)", app.vars["cid_clip_max"],
-              hint="6–18, mặc định 15").grid(row=2, column=3, sticky="new", pady=(12, 0))
+              hint="v2.8 khuyến nghị ≤ 10").grid(row=2, column=3, sticky="new", pady=(12, 0))
     app.cid_pool_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=480,
                                  justify="left")
     app.cid_pool_lbl.grid(row=4, column=0, columnspan=2, sticky="nw", pady=(10, 0))
-    ttk.Label(opts, text="Tool tự làm đủ 6 luật vàng (xem thẻ \"Luật & quy trình kênh CID\" "
-                         "bên dưới): 2–3 clip khác nhau · số giây chẵn > 5 giây · tránh 15% đầu "
-                         "/ cuối, cách nhau ≥ 30 giây · tràn khung 16:9 không viền đen · tắt "
-                         "tiếng clip · tắt phụ đề, chữ, logo trong lúc clip hiện.",
+    ttk.Label(opts, text="Tool làm theo quy chuẩn UZU v2.8 (thẻ \"Luật & quy trình kênh CID\" "
+                         "bên dưới): 2–3 clip khác nhau · số giây chẵn > 5 giây (6–10 s) · "
+                         "tránh 15% đầu / cuối, cách nhau ≥ 30 giây · ưu tiên chỗ lời thoại "
+                         "nhắc tới hình của clip, tránh ±30 s quanh lời nhạy cảm · tràn khung "
+                         "16:9 · tắt tiếng clip · tắt phụ đề, chữ, logo trong lúc clip hiện.",
               style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
         row=5, column=0, columnspan=4, sticky="w", pady=(14, 0))
 
     rep = Card(host, th, "Khai báo cho tab Da_Dang_Claim",
-               "Mỗi clip một dòng. Mốc ghi MM:SS khi video dưới 60 phút, HH:MM:SS khi từ "
-               "60 phút trở lên.", accent="cid", icon="list-checks")
+               "Mỗi clip một dòng. Mốc dưới 60:00 ghi MM:SS (vd 17:45, kể cả video dài hơn "
+               "1 tiếng); mốc từ 1:00:00 ghi HH:MM:SS (vd 01:02:15).",
+               accent="cid", icon="list-checks")
     rep.grid_in(row=1, column=0, sticky="ew")
     rep.columnconfigure(0, weight=1)
     app.cid_src_lbl = ttk.Label(rep, text="", style="SurfaceDim.TLabel", wraplength=1040,
@@ -1412,15 +1449,20 @@ def build_cid(app):
                         selectmode="browse", height=4)
     for key, label, width, anchor in CID_COLS:
         tree.heading(key, text=label, anchor=anchor)
-        tree.column(key, width=width, minwidth=60, anchor=anchor, stretch=(key == "title"))
+        tree.column(key, width=width, minwidth=60, anchor=anchor,
+                    stretch=(key in ("title", "ctx")))
     tree.pack(fill="both", expand=True)
     app.cid_tree = tree
+    tree.bind("<<TreeviewSelect>>", lambda e: _cid_show_context(app))
+    app.cid_ctx_lbl = ttk.Label(rep, text="Chọn một dòng để xem lời thoại quanh chỗ chèn clip.",
+                                style="SurfaceDim.TLabel", wraplength=1040, justify="left")
+    app.cid_ctx_lbl.grid(row=2, column=0, sticky="w", pady=(8, 0))
     app.cid_warn_lbl = ttk.Label(rep, text="", style="Surface.TLabel", wraplength=1040,
                                  justify="left")
-    app.cid_warn_lbl.grid(row=2, column=0, sticky="w", pady=(8, 0))
+    app.cid_warn_lbl.grid(row=3, column=0, sticky="w", pady=(8, 0))
 
     url_row = ttk.Frame(rep, style="Surface.TFrame")
-    url_row.grid(row=3, column=0, sticky="ew", pady=(12, 0))
+    url_row.grid(row=4, column=0, sticky="ew", pady=(12, 0))
     url_row.columnconfigure(0, weight=1)
     ttk.Label(url_row, text="Link YouTube (dán sau khi đăng — điền cột A)",
               style="Field.TLabel").grid(row=0, column=0, sticky="w")
@@ -1428,7 +1470,7 @@ def build_cid(app):
                                                        pady=(5, 0))
 
     btns = ttk.Frame(rep, style="Surface.TFrame")
-    btns.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+    btns.grid(row=5, column=0, sticky="ew", pady=(14, 0))
     btns.columnconfigure(0, weight=1)
     left = ttk.Frame(btns, style="Surface.TFrame")
     left.grid(row=0, column=0, sticky="w")
@@ -1445,10 +1487,11 @@ def build_cid(app):
                command=lambda: _cid_copy(app)).grid(row=0, column=1, sticky="e")
     ttk.Label(rep, text="Dán vào tab Da_Dang_Claim tại ô cột A của hàng trống đầu tiên (từ "
                         "hàng 4): đủ 6 cột A–F, cột G (Trạng thái đồng bộ) để trống. Tab "
-                        "San_Xuat_Va_Dang: chọn Trang_Thai Unlisted_Cho_CID (kênh mạnh) hoặc "
-                        "Da_Cong_Khai (kênh mới) và dán link vào cột H.",
+                        "San_Xuat_Va_Dang: Trang_Thai \"Đã đăng Không công khai (chờ CID)\" + dán "
+                        "link. Ô Start / End để Văn bản thuần. Chỉ Hẹn lịch / Công khai khi cột "
+                        "kết quả duyệt CID bật XANH LÁ.",
               style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
-        row=5, column=0, sticky="w", pady=(12, 0))
+        row=6, column=0, sticky="w", pady=(12, 0))
     _cid_rules_card(app, host)
     th.on_change(lambda c: _cid_paint(app))
     for key in ("input_dir", "cid_pool_dir"):
@@ -1521,6 +1564,22 @@ def _cid_open_sheet(app):
     webbrowser.open(url)
 
 
+def _cid_show_context(app):
+    rep = getattr(app, "cid_report", None)
+    sel = app.cid_tree.selection()
+    if rep is None or not sel:
+        return
+    i = app.cid_tree.index(sel[0])
+    if i >= len(rep.entries):
+        return
+    e = rep.entries[i]
+    from .. import cid_clips
+    txt = e.context or "(không có lời thoại quanh chỗ này)"
+    app.cid_ctx_lbl.configure(
+        text=f"Lời thoại quanh {cid_clips.fmt_time(e.start)}–{cid_clips.fmt_time(e.end)}: "
+             f"“{txt}”")
+
+
 def _cid_paint(app):
     th = app.theme
     try:
@@ -1571,14 +1630,17 @@ def refresh_cid(app, report=None):
         app.cid_warn_lbl.configure(text="")
         return
     for e in rep.entries:
-        t.insert("", "end", values=(e.title, cid_clips.fmt_time(e.start, rep.long),
-                                    cid_clips.fmt_time(e.end, rep.long),
-                                    f"{e.end - e.start}s", rep.ma_tap))
+        t.insert("", "end", values=(e.title, cid_clips.fmt_time(e.start),
+                                    cid_clips.fmt_time(e.end),
+                                    f"{e.end - e.start}s", rep.ma_tap,
+                                    cid_clips.context_note(e.matched, e.sensitive)))
     src = CID_SOURCE.get(rep.source, "")
     where = f" · {Path(rep.mp4).name}" if rep.mp4 else ""
     app.cid_src_lbl.configure(
         text=f"{src}{where} · video {rep.total / 60:.1f} phút · {rep.created}")
     app.cid_warn_lbl.configure(text="\n".join("⚠ " + w for w in rep.warnings))
+    app.cid_ctx_lbl.configure(text="Chọn một dòng để xem lời thoại quanh chỗ chèn clip — "
+                                   "quy tắc 4: clip phải hợp ngữ cảnh.")
     _cid_paint(app)
     if rep.video_url and not app.cid_url.get().strip():
         app.cid_url.set(rep.video_url)
@@ -2277,8 +2339,10 @@ CLIP CID CHO KÊNH CID  (trang Claim CID)
 
 Bật "Gắn clip CID vào video" và chọn THƯ MỤC NGÁCH của kênh trong
 _CID-Pool/ (vd _CID-Pool/1. Kinh thánh). Mỗi lần TẠO PROJECT tool chọn
-2–3 clip KHÁC NHAU trong ngách và đặt vào video đúng 6 luật vàng:
-  • mỗi đoạn dài số giây chẵn (mặc định 8–15 giây), bắt đầu tròn giây;
+2–3 clip KHÁC NHAU trong ngách và đặt theo quy chuẩn UZU v2.8:
+  • mỗi đoạn dài số giây chẵn (mặc định 6–10 giây), bắt đầu tròn giây;
+  • ưu tiên chỗ lời thoại nhắc tới hình của clip (từ khoá trong tên clip)
+    và né ±30 giây quanh lời nhạy cảm chính sách (quy tắc 4);
   • không nằm trong 15% đầu / 15% cuối video, rải đều ở giữa, hai clip
     cách nhau ít nhất 30 giây, không đè intro, quảng cáo hay outro;
   • tràn màn hình, tốc độ gốc, không lật / đổi màu / hiệu ứng / chuyển
@@ -2287,13 +2351,16 @@ _CID-Pool/ (vd _CID-Pool/1. Kinh thánh). Mỗi lần TẠO PROJECT tool chọn
   • tên khai báo = đúng tên file (giữ nguyên tên gốc trong kho).
 Clip dọc 9:16 (hay 4:3…) được làm vừa khung 16:9 theo ô "Clip không
 phải 16:9": phóng to lấp đầy (cắt trên–dưới, mặc định), giữ trọn hình
-với nền mờ hai bên (chỉnh "Độ mờ nền"), hoặc giữ trọn hình với nền đen.
+với nền mờ hai bên (chỉnh "Độ mờ nền"), hoặc giữ trọn hình với nền đen
+(nền đen TRÁI quy chuẩn v2.8 — chỉ dùng khi đơn vị cho phép).
 Nền mờ / nền đen nằm trên track cid_nen ngay dưới. Trong CapCut clip nằm trên track
 cid_clip — ĐỪNG chỉnh màu, tốc độ hay lật clip trên track này.
 
 Khai báo: sau khi dựng, trang Claim CID hiện sẵn các dòng cho tab
-Da_Dang_Claim (Title Clip CID, Start, End, Ma_Tap). Video dưới 60 phút
-ghi MM:SS (vd 16:12), từ 60 phút trở lên ghi HH:MM:SS (vd 01:16:12).
+Da_Dang_Claim (Title Clip CID, Start, End, Ma_Tap). Quy chuẩn v2.8: mốc
+dưới 60:00 ghi MM:SS (vd 17:45, kể cả video dài hơn 1 tiếng), mốc từ
+1:00:00 ghi HH:MM:SS (vd 01:02:15). Cột "Ngữ cảnh" cho biết clip có khớp
+lời thoại quanh đó không (quy tắc 4) — "CHƯA khớp" thì thêm câu dẫn.
 File cũng nằm ở _capcut_draft_studio/cid-khai-bao.csv.
 
 Xuất bằng CapCut: mở draft, Export như thường. Nếu có sửa timeline (xoá,

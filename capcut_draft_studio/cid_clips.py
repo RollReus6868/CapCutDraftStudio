@@ -19,8 +19,10 @@ Khi bật, mỗi video được gắn 2–3 clip khác nhau lấy từ thư mụ
 6. khai báo bằng đúng tên file (= tên trong Dropdown cột B của tab Da_Dang_Claim).
 
 Clip bắt đầu đúng TRÒN GIÂY và dài số giây nguyên, nên mốc Start/End khai báo
-khớp tuyệt đối với file xuất ra. Video dưới 60 phút ghi "MM:SS", từ 60 phút trở
-lên ghi "HH:MM:SS" (theo yêu cầu bảng UZU).
+khớp tuyệt đối với file xuất ra. Quy chuẩn v2.8 (19/12/2026): định dạng theo TỪNG MỐC
+— mốc dưới 60:00 ghi "MM:SS" (kể cả khi video dài hơn 1 tiếng), mốc từ 1:00:00 trở
+lên mới ghi "HH:MM:SS". Mỗi clip 5–20 s, > 5 s, khuyến nghị 5,5–10 s (tool: 6–10 s).
+Quy tắc 4 (hợp ngữ cảnh, tránh ±30 s lời nhạy cảm): xem cid_context.py.
 
 Ba trục thời gian (xem inserts.py): video CHÍNH (job.plan của render, chưa có
 intro), NỘI DUNG (= chính + intro, cplan của build) và TIMELINE (= nội dung + quảng
@@ -47,9 +49,10 @@ EDGE_RULE = 0.15
 EDGE_SAFE = 0.16
 #: khoảng cách tối thiểu giữa hai clip CID (giây) — luật "không đặt liền kề"
 MIN_GAP = 30
-#: giới hạn độ dài một đoạn clip (giây, số nguyên) — luật > 5 s, khuyến nghị 6–18 s
-LEN_MIN, LEN_MAX = 6, 18
-DEFAULT_MIN, DEFAULT_MAX = 8, 15
+#: giới hạn độ dài một đoạn clip (giây, số nguyên) — v2.8: 5–20 s và > 5 s, khuyến nghị
+#: 5,5–10 s → tool dùng số giây nguyên 6–20, mặc định 6–10
+LEN_MIN, LEN_MAX = 6, 20
+DEFAULT_MIN, DEFAULT_MAX = 6, 10
 #: relative_index của track clip CID: trên mọi track hình / đồ họa chữ (≤ ~260),
 #: dưới hiệu ứng (10000). Phụ đề CapCut (15000+) nằm trên nên phải đục lỗ phụ đề.
 CID_LAYER = 9000
@@ -65,14 +68,17 @@ class CidError(ValueError):
 # --------------------------------------------------------------------------- #
 # tiện ích thuần
 # --------------------------------------------------------------------------- #
-def fmt_time(sec: float, long: bool) -> str:
-    """Giây (nguyên) → "MM:SS" (video < 60 phút) hoặc "HH:MM:SS" (≥ 60 phút)."""
+def fmt_time(sec: float, long: bool | None = None) -> str:
+    """Giây (nguyên) → mốc khai báo theo quy chuẩn UZU v2.8: định dạng theo CHÍNH MỐC ĐÓ.
+
+    Mốc dưới 60:00 → "MM:SS" (vd 17:45, kể cả khi video dài hơn 1 tiếng); mốc từ
+    1:00:00 → "HH:MM:SS" (vd 01:02:15). `long` không còn dùng (giữ cho lời gọi cũ)."""
     sec = int(round(max(0.0, float(sec))))
     h, rest = divmod(sec, 3600)
     m, s = divmod(rest, 60)
-    if long:
+    if h:
         return f"{h:02d}:{m:02d}:{s:02d}"
-    return f"{h * 60 + m:02d}:{s:02d}"
+    return f"{m:02d}:{s:02d}"
 
 
 def is_long(total: float) -> bool:
@@ -82,7 +88,7 @@ def is_long(total: float) -> bool:
 
 def clip_code(name: str) -> str:
     """Mã đầu tên clip: "CS00960 (394) - Exploring…" → "CS00960" ("" nếu không có)."""
-    m = re.match(r"\s*([A-Za-z]{1,4}\d{3,})", str(name))
+    m = re.match(r"\s*([A-Za-z]{1,4}\d{3,}[A-Za-z]?(?![a-z]))", str(name))
     return m.group(1).upper() if m else ""
 
 
@@ -233,6 +239,11 @@ class CidClip:
     content_start: float = 0.0  # trục NỘI DUNG (draft: đã cộng intro, chưa có quảng cáo)
     width: int = 0         # khung gốc của clip (0 = chưa biết → coi như 16:9)
     height: int = 0
+    #: 0.10.3 — quy tắc 4: từ khoá tên clip khớp lời thoại quanh chỗ chèn, từ nhạy cảm
+    #: trong ±30 s, đoạn lời thoại quanh đó (None = video không có lời thoại để xét)
+    matched: list[str] | None = None
+    sensitive: list[str] = field(default_factory=list)
+    context: str = ""
 
     @property
     def end(self) -> int:
@@ -435,21 +446,30 @@ def make_plan(s, plan_main, log: LogFn = print, *, tail_len: float | None = None
 
     rng = random.Random(seed if seed is not None else
                         f"{getattr(s, 'draft_name', '')}|{len(plan_main)}|{main_end:.3f}")
+    narr = _narration(s, plan_main, shifts, infos)
     counts = [n] + ([2] if n == 3 else [])
     last_err = None
     for cnt in counts:
+        metas: list = []
         try:
-            picked = choose(infos, cnt, a, b, rng)
-            starts = layout([ln for _, ln in picked], allowed, total_min, total_max)
+            if narr is not None:
+                picked, starts, metas = _place_in_context(infos, cnt, a, b, rng, narr,
+                                                          allowed, total_min, total_max)
+            else:
+                picked = choose(infos, cnt, a, b, rng)
+                starts = layout([ln for _, ln in picked], allowed, total_min, total_max)
         except CidError as e:
             last_err = e
             continue
         clips = []
-        for (info, ln), st in zip(picked, starts):
+        for k, ((info, ln), st) in enumerate(zip(picked, starts)):
             d = next(sh for x, y, sh in shifts if x - 1e-6 <= st and st + ln <= y + 1e-6)
-            clips.append(CidClip(info.path, clip_title(info.path), ln, st,
-                                 main_start=st - d, content_start=st - (d - off),
-                                 width=info.width, height=info.height))
+            c = CidClip(info.path, clip_title(info.path), ln, st,
+                        main_start=st - d, content_start=st - (d - off),
+                        width=info.width, height=info.height)
+            if metas:
+                c.matched, c.sensitive, c.context = metas[k]
+            clips.append(c)
         if cnt < n:
             warnings.append(f"Video không đủ dài cho {n} clip CID — chỉ gắn {cnt} clip.")
         total = (total_min + total_max) / 2.0
@@ -460,16 +480,84 @@ def make_plan(s, plan_main, log: LogFn = print, *, tail_len: float | None = None
     raise last_err or CidError("Không xếp được clip CID.")
 
 
+def _narration(s, plan_main, shifts, infos):
+    """Lời thoại từng cảnh trên trục timeline (None = không có lời thoại nào)."""
+    from dataclasses import replace
+    from . import cid_context
+    from .subtitles import load_scene_texts
+    try:
+        src = s if str(getattr(s, "subtitle_source", "auto")) != "off" else \
+            replace(s, subtitle_source="auto")
+        texts = load_scene_texts(src, list(plan_main), log=lambda m: None)
+    except Exception:
+        texts = {}
+    if not any(str(v).strip() for v in texts.values()):
+        return None
+    scenes = []
+    for p in plan_main:
+        txt = str(texts.get(p.number, "") or "")
+        if not txt.strip():
+            continue
+        m0 = float(p.start)
+        d = next((sh for x, y, sh in shifts if x - 1e-6 <= m0 + sh <= y + 1e-6), shifts[-1][2])
+        scenes.append(cid_context.Scene(m0 + d, m0 + d + float(p.audio_duration), txt))
+    vocab: dict[str, set[str]] = {}
+    for i in infos:
+        for k, forms in cid_context.title_keywords(clip_title(i.path)).items():
+            vocab.setdefault(k, set()).update(forms)
+    return cid_context.Narration(scenes, vocab) if scenes else None
+
+
+def _place_in_context(infos, cnt, a, b, rng, narr, allowed, total_min, total_max):
+    """Như choose()+layout() nhưng chọn cặp (clip, chỗ) khớp lời thoại nhất (quy tắc 4)."""
+    from . import cid_context
+    pool = [c for c in infos if math.floor(c.duration - 0.05) >= LEN_MIN]
+    if len(pool) < cnt:
+        raise CidError(f"Thư mục clip CID chỉ có {len(pool)} clip dùng được (dài từ "
+                       f"{LEN_MIN} giây), cần {cnt} clip khác nhau.")
+    lens = []
+    for c in pool:
+        cap = int(math.floor(c.duration - 0.05))
+        lens.append(rng.randint(max(LEN_MIN, min(a, cap)), max(LEN_MIN, min(b, cap))))
+    lo, hi = bounds(total_min, total_max)
+    need = cnt * min(lens) + (cnt - 1) * MIN_GAP
+    if hi - lo < need:
+        raise CidError(
+            f"Video quá ngắn để gắn {cnt} clip CID: phần giữa video (bỏ 15% đầu và 15% "
+            f"cuối) chỉ còn {max(0, hi - lo)} giây, cần ít nhất {need} giây.")
+    order = rng.sample(range(len(pool)), len(pool))
+    picks = cid_context.place([clip_title(c.path) for c in pool], lens, cnt, narr, allowed,
+                              lo, hi, MIN_GAP, order)
+    if len(picks) < cnt:
+        raise CidError("Không tìm được chỗ đặt đủ clip CID trong phần giữa video mà không đè "
+                       "lên intro, quảng cáo hay outro.")
+    picked = [(pool[p.index], lens[p.index]) for p in picks]
+    return picked, [p.start for p in picks], [(p.matched, p.sensitive, p.context)
+                                              for p in picks]
+
+
+def context_note(matched, sensitive) -> str:
+    """Một dòng cho người dùng: clip có hợp ngữ cảnh không (quy tắc 4)."""
+    if matched is None:
+        return "chưa xét ngữ cảnh (không có lời thoại)"
+    note = (f"khớp lời thoại: {', '.join(matched)}" if matched else
+            "CHƯA khớp lời thoại — thêm 1–2 câu dẫn nhắc tới hình của clip, hoặc đổi chỗ")
+    if sensitive:
+        note += f" · ⚠ gần lời nhạy cảm ({', '.join(sensitive[:3])}) trong ±30 s"
+    return note
+
+
 def log_plan(plan: CidPlan, log: LogFn, prefix: str = "[BUILD]") -> None:
     if not plan:
         return
-    fmt = "HH:MM:SS" if plan.long else "MM:SS"
-    log(f"{prefix} Clip CID: {len(plan.clips)} clip, mốc ghi dạng {fmt} "
-        f"(video ~{plan.total / 60:.1f} phút) — tắt tiếng, tràn màn hình, tắt phụ đề/"
-        "chữ/logo trong lúc hiện")
+    log(f"{prefix} Clip CID: {len(plan.clips)} clip (video ~{plan.total / 60:.1f} phút) — "
+        "tắt tiếng, tràn màn hình, tắt phụ đề/chữ/logo trong lúc hiện")
     for c in plan.clips:
-        log(f"{prefix}   • {c.title}: {fmt_time(c.start, plan.long)} → "
-            f"{fmt_time(c.end, plan.long)} ({c.length}s)")
+        log(f"{prefix}   • {c.title}: {fmt_time(c.start)} → {fmt_time(c.end)} ({c.length}s) — "
+            f"{context_note(c.matched, c.sensitive)}")
+        if c.matched is not None and (not c.matched or c.sensitive):
+            log(f"[WARN] Clip CID {c.code or c.title} ở {fmt_time(c.start)}: "
+                f"{context_note(c.matched, c.sensitive)}")
 
 
 # --------------------------------------------------------------------------- #
@@ -565,6 +653,9 @@ class Entry:
     exact_end: float | None = None
     width: int = 0            # khung gốc của clip (để dò mốc clip dọc)
     height: int = 0
+    matched: list[str] | None = None   # quy tắc 4 (xem CidClip)
+    sensitive: list[str] = field(default_factory=list)
+    context: str = ""
 
 
 @dataclass
@@ -585,8 +676,8 @@ class Report:
 
     def rows(self, video_url: str | None = None) -> list[list[str]]:
         url = self.video_url if video_url is None else video_url
-        return [[url, e.title, fmt_time(e.start, self.long), fmt_time(e.end, self.long),
-                 "", self.ma_tap] for e in self.entries]
+        return [[url, e.title, fmt_time(e.start), fmt_time(e.end), "", self.ma_tap]
+                for e in self.entries]
 
     def tsv(self, video_url: str | None = None) -> str:
         """Dán thẳng vào tab Da_Dang_Claim từ ô cột A (6 cột A–F, cột G để trống)."""
@@ -608,7 +699,8 @@ class Report:
 
 def report_from_plan(plan: CidPlan, source: str, ma_tap: str, mp4: str = "",
                      fit: str = "fill") -> Report:
-    ents = [Entry(c.title, c.start, c.end, str(c.path), width=c.width, height=c.height)
+    ents = [Entry(c.title, c.start, c.end, str(c.path), width=c.width, height=c.height,
+                  matched=c.matched, sensitive=list(c.sensitive), context=c.context)
             for c in plan.clips]
     return Report(ents, plan.total, source, ma_tap, mp4=mp4, fit=fit,
                   created=time.strftime("%Y-%m-%d %H:%M"), warnings=list(plan.warnings))
@@ -673,9 +765,9 @@ def check_rules(rep: Report) -> list[str]:
         if ln > 20:
             msgs.append(f"{e.title}: dài {ln}s (tối đa 20 giây).")
         if e.start < lo:
-            msgs.append(f"{e.title}: bắt đầu {fmt_time(e.start, rep.long)} nằm trong 15% đầu video.")
+            msgs.append(f"{e.title}: bắt đầu {fmt_time(e.start)} nằm trong 15% đầu video.")
         if e.end > hi:
-            msgs.append(f"{e.title}: kết thúc {fmt_time(e.end, rep.long)} nằm trong 15% cuối video.")
+            msgs.append(f"{e.title}: kết thúc {fmt_time(e.end)} nằm trong 15% cuối video.")
     for x, y in zip(ents, ents[1:]):
         if y.start - x.end < MIN_GAP:
             msgs.append(f"{x.title} và {y.title} đặt quá sát nhau ({y.start - x.end}s).")

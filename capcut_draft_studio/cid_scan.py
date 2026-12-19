@@ -373,6 +373,12 @@ def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap:
             for f in found]
     rep = cid_clips.Report(ents, total, "mp4", ma_tap, mp4=str(mp4), fit=fit,
                            created=__import__("time").strftime("%Y-%m-%d %H:%M"))
+    if hint and hint.entries:          # giữ nhận xét ngữ cảnh (quy tắc 4) của lúc dựng
+        by_title = {e.title: e for e in hint.entries}
+        for e in rep.entries:
+            h = by_title.get(e.title)
+            if h is not None:
+                e.matched, e.sensitive, e.context = h.matched, list(h.sensitive), h.context
     if hint and hint.entries:
         names = {f.title for f in found}
         for e in hint.entries:
@@ -380,8 +386,8 @@ def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap:
                 rep.warnings.append(f"Không thấy clip {e.title} trong file mp4.")
     rep.warnings += cid_clips.check_rules(rep)
     for f in found:
-        log(f"[CID] ✓ {f.title}: {cid_clips.fmt_time(f.start, rep.long)} → "
-            f"{cid_clips.fmt_time(f.end, rep.long)} (đo được {f.t0:.2f}s → {f.t1:.2f}s)")
+        log(f"[CID] ✓ {f.title}: {cid_clips.fmt_time(f.start)} → "
+            f"{cid_clips.fmt_time(f.end)} (đo được {f.t0:.2f}s → {f.t1:.2f}s)")
     for w in rep.warnings:
         log(f"[WARN] {w}")
     return rep

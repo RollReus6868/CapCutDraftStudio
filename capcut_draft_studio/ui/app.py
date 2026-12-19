@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.10.2"
+APP_VERSION = "0.10.3"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -184,7 +184,7 @@ STR_DEFAULTS = {
     # --- 0.8.0 ---
     "overlay_pack": "file",
     # --- 0.9.0: clip CID ---
-    "cid_pool_dir": "", "cid_clip_count": 3, "cid_clip_min": 8, "cid_clip_max": 15,
+    "cid_pool_dir": "", "cid_clip_count": 3, "cid_clip_min": 6, "cid_clip_max": 10,
     "cid_ma_tap": "",
     # --- 0.10.1 ---
     "cid_fit": "fill",
@@ -471,7 +471,7 @@ class App:
         "dashboard": "Chọn thư mục nguồn, bật/tắt chức năng và theo dõi nhật ký.",
         "settings": "Cảnh quay, nhạc nền, SFX, phụ đề và tinh chỉnh nâng cao — gộp một chỗ.",
         "render": "Xuất file mp4 ngay trong tool, có hàng đợi và thời gian dự kiến.",
-        "cid": "Gắn clip CID theo 6 luật vàng và lấy dòng khai báo cho tab Da_Dang_Claim.",
+        "cid": "Gắn clip CID theo quy chuẩn UZU v2.8 và lấy dòng khai báo cho tab Da_Dang_Claim.",
         "presets": "Lưu nhiều bộ cài đặt kênh và mở lại project gần đây.",
         "guide": "Cấu trúc thư mục chuẩn và quy trình sử dụng.",
     }
@@ -778,12 +778,12 @@ class App:
         if cc_on and (pool is None or not pool.is_dir()):
             raise BuildError("Đã bật gắn clip CID nhưng chưa chọn thư mục ngách trong "
                              "_CID-Pool hợp lệ (trang Claim CID).")
-        lo = int(self._num(d, "cid_clip_min", float, 8))
-        hi = int(self._num(d, "cid_clip_max", float, 15))
+        lo = int(self._num(d, "cid_clip_min", float, 6))
+        hi = int(self._num(d, "cid_clip_max", float, 10))
         kw.update(enable_cid_clips=cc_on, cid_pool_dir=pool,
                   cid_clip_count=2 if int(self._num(d, "cid_clip_count", float, 3)) < 3 else 3,
-                  cid_clip_min=min(18, max(6, min(lo, hi))),
-                  cid_clip_max=min(18, max(6, max(lo, hi))),
+                  cid_clip_min=min(20, max(6, min(lo, hi))),
+                  cid_clip_max=min(20, max(6, max(lo, hi))),
                   cid_ma_tap=str(d.get("cid_ma_tap", "") or "").strip(),
                   cid_fit=str(d.get("cid_fit", "fill")) if str(d.get("cid_fit", "fill"))
                   in cid_clips.FIT_MODES else "fill",
