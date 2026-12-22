@@ -1238,6 +1238,8 @@ def _grid_fields(app, card, th, specs, per_row: int = 4):
 # 2b. CLAIM CID (0.9.0) — gắn clip CID + khai báo tab Da_Dang_Claim
 # =========================================================================== #
 CID_COUNT_CHOICES = (("2", "2 clip mỗi video"), ("3", "3 clip mỗi video"))
+CID_SOURCE_CHOICES = (("auto", "Tool tự chọn theo lời thoại"),
+                      ("excel", "Theo file Excel phương án"))
 CID_FIT_CHOICES = (("fill", "Phóng to lấp đầy khung"),
                    ("blur", "Giữ trọn hình, nền mờ"),
                    ("black", "Giữ trọn hình, nền đen"))
@@ -1302,7 +1304,10 @@ QUY TẮC 5 · BẢO MẬT KHO CLIP CID
 
 QUY TRÌNH MỖI VIDEO KÊNH CID
 Bước 1. Trang này: tích "Gắn clip CID", chọn thư mục ngách (một lần, rồi "Lưu cài
-        đặt kênh"). Gõ Ma_Tap của video (vd EP001).
+        đặt kênh"). Gõ Ma_Tap của video (vd EP001). Có file Excel phương án chèn CID
+        đã chọn sẵn clip + cảnh → ô "Chọn clip CID" = "Theo file Excel phương án",
+        chọn file (hoặc để file .xlsx có chữ CID trong folder VIDEO): tool lấy 2–3 dòng
+        đầu, đặt clip ở đầu cảnh / file giọng đọc ghi trong file.
 Bước 2. KIỂM TRA (nhật ký báo clip nào ở mốc nào, khớp ngữ cảnh chưa) → TẠO PROJECT.
 Bước 3. Mở draft trong CapCut → Export. Không chỉnh gì trên track cid_clip / cid_nen.
         Có sửa timeline → bấm "Dò mốc trên file MP4…" chọn file vừa xuất.
@@ -1432,7 +1437,24 @@ def build_cid(app):
                          "nhắc tới hình của clip, tránh ±30 s quanh lời nhạy cảm · tràn khung "
                          "16:9 · tắt tiếng clip · tắt phụ đề, chữ, logo trong lúc clip hiện.",
               style="SurfaceDim.TLabel", wraplength=1040, justify="left").grid(
-        row=5, column=0, columnspan=4, sticky="w", pady=(14, 0))
+        row=9, column=0, columnspan=4, sticky="w", pady=(14, 0))
+    # 0.10.4: chọn clip theo file Excel phương án đã phân loại sẵn
+    labeled_combo(opts, th, "Chọn clip CID", app.vars["cid_source"], CID_SOURCE_CHOICES,
+                  fallback="auto", width=24).grid(row=6, column=0, sticky="new",
+                                                  padx=(0, 16), pady=(14, 0))
+    app.cid_excel_picker = PathPicker(
+        opts, th, "File Excel phương án (.xlsx)", app.vars["cid_excel_path"], "file",
+        hint="Trống = tự tìm file .xlsx có chữ CID trong folder VIDEO.",
+        filetypes=[("Excel", "*.xlsx *.xlsm")],
+        on_change=lambda *_: (app.vars["cid_source"].set("excel"), _cid_excel_info(app)))
+    app.cid_excel_picker.grid(row=6, column=1, columnspan=3, sticky="new", pady=(14, 0))
+    app.cid_excel_lbl = ttk.Label(opts, text="", style="SurfaceDim.TLabel", wraplength=1040,
+                                  justify="left")
+    app.cid_excel_lbl.grid(row=7, column=0, columnspan=4, sticky="nw", pady=(8, 0))
+    for key in ("cid_source", "cid_excel_path", "input_dir", "cid_pool_dir", "cid_clip_count"):
+        app.vars[key].trace_add("write", lambda *_: app.root.after_idle(
+            lambda: _cid_excel_info(app)))
+    _cid_excel_info(app)
 
     rep = Card(host, th, "Khai báo cho tab Da_Dang_Claim",
                "Mỗi clip một dòng. Mốc dưới 60:00 ghi MM:SS (vd 17:45, kể cả video dài hơn "
@@ -1595,6 +1617,41 @@ def _cid_folder(app) -> Path | None:
     return None
 
 
+def _cid_excel_info(app):
+    """Dòng tóm tắt file Excel phương án: file nào, N dòng đầu là clip nào, cảnh nào."""
+    from .. import cid_clips, cid_excel
+    lbl = getattr(app, "cid_excel_lbl", None)
+    if lbl is None:
+        return
+    if str(app.vars["cid_source"].get() or "auto") != "excel":
+        lbl.configure(text="Đang để tool tự chọn clip theo lời thoại (từ khoá trong tên clip).")
+        return
+    raw = str(app.vars["cid_excel_path"].get() or "").strip()
+    inp = str(app.vars["input_dir"].get() or "").strip()
+    path = Path(raw) if raw and Path(raw).is_file() else (
+        None if raw else cid_excel.find_file(inp))
+    if path is None:
+        lbl.configure(text="⚠ Chưa có file phương án: chọn file, hoặc để file .xlsx có chữ CID "
+                           "trong folder VIDEO." if not raw else "⚠ File đã chọn không tồn tại.")
+        return
+    try:
+        rows = cid_excel.load(path)
+    except Exception as e:
+        lbl.configure(text=f"⚠ Không đọc được {path.name}: {e}")
+        return
+    n = 2 if str(app.vars["cid_clip_count"].get()) == "2" else 3
+    main = [r for r in rows if not r.backup]
+    pool = str(app.vars["cid_pool_dir"].get() or "").strip()
+    files = cid_clips.list_pool(pool) if pool else []
+    parts = []
+    for r in main[:n]:
+        ok = "" if not files or cid_excel.match_clip(r.clip, files) else " ⚠ không có trong ngách"
+        parts.append(f"{cid_clips.clip_code(r.clip) or r.clip[:20]} → cảnh {r.scene:04d}{ok}")
+    extra = f" (+{len(rows) - len(main)} dòng dự phòng)" if len(rows) > len(main) else ""
+    lbl.configure(text=f"{path.name}: {len(main)} dòng phương án{extra}. Sẽ dùng: "
+                       + ("; ".join(parts) if parts else "—"))
+
+
 def _cid_pool_info(app):
     from .. import cid_clips
     lbl = getattr(app, "cid_pool_lbl", None)
@@ -1633,7 +1690,8 @@ def refresh_cid(app, report=None):
         t.insert("", "end", values=(e.title, cid_clips.fmt_time(e.start),
                                     cid_clips.fmt_time(e.end),
                                     f"{e.end - e.start}s", rep.ma_tap,
-                                    cid_clips.context_note(e.matched, e.sensitive)))
+                                    cid_clips.context_note(e.matched, e.sensitive,
+                                                           e.plan_note)))
     src = CID_SOURCE.get(rep.source, "")
     where = f" · {Path(rep.mp4).name}" if rep.mp4 else ""
     app.cid_src_lbl.configure(
@@ -2361,6 +2419,13 @@ Da_Dang_Claim (Title Clip CID, Start, End, Ma_Tap). Quy chuẩn v2.8: mốc
 dưới 60:00 ghi MM:SS (vd 17:45, kể cả video dài hơn 1 tiếng), mốc từ
 1:00:00 ghi HH:MM:SS (vd 01:02:15). Cột "Ngữ cảnh" cho biết clip có khớp
 lời thoại quanh đó không (quy tắc 4) — "CHƯA khớp" thì thêm câu dẫn.
+
+Theo file Excel phương án: ô "Chọn clip CID" = "Theo file Excel phương
+án". File cần cột tên clip (vd "Clip CID") và cột số cảnh / file giọng
+đọc (vd "File voice gắn clip (filename)" = 0157). Tool lấy N dòng đầu
+(N = Số clip), đặt mỗi clip ở giây chẵn đầu tiên của cảnh đó; dòng nào
+rơi vào 15% đầu/cuối hay đụng quảng cáo thì báo và lấy dòng kế (cả sheet
+"Chấm điểm" nếu có, trừ dòng "Không dùng").
 File cũng nằm ở _capcut_draft_studio/cid-khai-bao.csv.
 
 Xuất bằng CapCut: mở draft, Export như thường. Nếu có sửa timeline (xoá,

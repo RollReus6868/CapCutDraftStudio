@@ -162,6 +162,10 @@ class Settings:
     cid_fit: str = "fill"
     #: 0.10.2: kiểu "black" = giữ trọn hình, nền đen; độ mờ nền của kiểu "blur" (0–100)
     cid_blur: int = 60
+    #: 0.10.4: "auto" = tool tự chọn clip theo lời thoại; "excel" = theo file Excel phương án
+    #: (N dòng đầu); cid_excel_path trống = tự tìm *CID*.xlsx trong folder VIDEO
+    cid_source: str = "auto"
+    cid_excel_path: Path | None = None
     # --- 0.10.0: nhạc theo chặng + hiệu ứng âm thanh theo file *_am_thanh.xlsx (chế độ chỉ ảnh)
     #: Bật = đọc file âm thanh trong folder VIDEO: đặt nhạc từng chặng (thay nhạc nền),
     #: hiệu ứng / tiếng nền theo cảnh và áp cột `nghi` vào khoảng nghỉ

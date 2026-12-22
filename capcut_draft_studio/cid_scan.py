@@ -379,6 +379,7 @@ def scan_report(mp4: Path, hint: cid_clips.Report | None, pool_dir=None, ma_tap:
             h = by_title.get(e.title)
             if h is not None:
                 e.matched, e.sensitive, e.context = h.matched, list(h.sensitive), h.context
+                e.plan_note = h.plan_note
     if hint and hint.entries:
         names = {f.title for f in found}
         for e in hint.entries:

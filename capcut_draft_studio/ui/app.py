@@ -26,7 +26,7 @@ from .widgets import (GradientButton, GradientDivider, IconTile, LogView, NavIte
                       gradient_text)
 
 APP_NAME = "CapCut Draft Studio"
-APP_VERSION = "0.10.3"
+APP_VERSION = "0.10.4"
 
 NAV = [
     ("dashboard", "Tổng quan"),
@@ -189,6 +189,8 @@ STR_DEFAULTS = {
     # --- 0.10.1 ---
     "cid_fit": "fill",
     "cid_blur": 60,          # 0.10.2: độ mờ nền (kiểu "blur"), 0–100
+    "cid_source": "auto",    # 0.10.4: auto | excel (file Excel phương án)
+    "cid_excel_path": "",
     #: link bảng Google Sheet sản xuất của đơn vị (chỉ lưu trên máy, không ghi vào draft)
     "cid_sheet_url": "",
     # --- 0.10.0: nhạc & âm thanh theo file ---
@@ -787,7 +789,13 @@ class App:
                   cid_ma_tap=str(d.get("cid_ma_tap", "") or "").strip(),
                   cid_fit=str(d.get("cid_fit", "fill")) if str(d.get("cid_fit", "fill"))
                   in cid_clips.FIT_MODES else "fill",
-                  cid_blur=int(min(100, max(0, self._num(d, "cid_blur", float, 60)))))
+                  cid_blur=int(min(100, max(0, self._num(d, "cid_blur", float, 60)))),
+                  cid_source="excel" if str(d.get("cid_source", "auto")) == "excel" else "auto",
+                  cid_excel_path=opt("cid_excel_path"))
+        if (cc_on and kw["cid_source"] == "excel" and str(d.get("cid_excel_path") or "").strip()
+                and (kw["cid_excel_path"] is None or not kw["cid_excel_path"].is_file())):
+            raise BuildError("File Excel phương án CID đã chọn không tồn tại (trang Claim CID). "
+                             "Để trống ô đó thì tool tự tìm file có chữ CID trong folder VIDEO.")
         # --- nhạc & âm thanh theo file (0.10.0) ---
         snd_file = opt("sound_file")
         if snd_file is not None and not snd_file.is_file():

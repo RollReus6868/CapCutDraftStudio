@@ -1,4 +1,4 @@
-# CapCut Draft Studio 0.10.3
+# CapCut Draft Studio 0.10.4
 
 Tool tạo draft CapCut tự động từ thư mục audio/video/ảnh đánh số — và từ bản
 0.4.0 thì **render thẳng ra file mp4** luôn được, không cần mở CapCut.
@@ -79,6 +79,25 @@ và hai nút **KIỂM TRA** / **TẠO PROJECT**.
    video** để lấy luôn file mp4.
 
 ---
+
+## Mới ở 0.10.4 — chèn clip CID theo file Excel phương án (22/12/2026)
+
+- Trang **Claim CID** có thêm ô **Chọn clip CID**: "Tool tự chọn theo lời thoại" (như
+  cũ) hoặc **"Theo file Excel phương án"**.
+- File phương án: chọn ở ô "File Excel phương án", hoặc để trống — tool tự tìm file
+  `.xlsx` có chữ `CID` trong tên nằm trong folder VIDEO (vd
+  `Phuong_an_chen_CID_Judah_Identity_Exile_608.xlsx`).
+- Tool đọc sheet "Phương án": cột tên clip (`Clip CID`) + cột số cảnh / file giọng đọc
+  (`File voice gắn clip (filename)` = `0157`). Lấy **N dòng đầu** (N = Số clip, 2 hoặc 3),
+  đặt mỗi clip ở giây chẵn đầu tiên của cảnh đó (lệch tối đa ±10 s nếu đụng quảng cáo /
+  intro / clip trước).
+- Dòng nào không đặt được (cảnh nằm trong 15% đầu/cuối, cách clip trước < 30 s, clip không
+  có trong thư mục ngách) → nhật ký ghi `[WARN]` và tool lấy dòng kế tiếp, rồi tới các dòng
+  "Dự phòng" ở sheet "Chấm điểm" (bỏ dòng "Không dùng").
+- Tên clip khớp tên file trong ngách kể cả khác gạch ngang (– / -); trùng mã khác số
+  (`CS01162 (577)` / `CS01162 (1212)`) phân biệt theo số trong ngoặc.
+- Bảng **Khai báo cho tab Da_Dang_Claim** vẫn như cũ (tên clip + mốc để chép); cột Ngữ
+  cảnh ghi "theo file Excel: cảnh 0157 (… mức khớp 4.5)".
 
 ## Mới ở 0.10.3 — quy chuẩn CID v2.8 của UZU (19/12/2026)
 

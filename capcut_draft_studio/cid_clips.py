@@ -244,6 +244,8 @@ class CidClip:
     matched: list[str] | None = None
     sensitive: list[str] = field(default_factory=list)
     context: str = ""
+    #: 0.10.4 — clip lấy theo file Excel phương án: "theo file Excel: cảnh 0157 (…)"
+    plan_note: str = ""
 
     @property
     def end(self) -> int:
@@ -447,6 +449,9 @@ def make_plan(s, plan_main, log: LogFn = print, *, tail_len: float | None = None
     rng = random.Random(seed if seed is not None else
                         f"{getattr(s, 'draft_name', '')}|{len(plan_main)}|{main_end:.3f}")
     narr = _narration(s, plan_main, shifts, infos)
+    if str(getattr(s, "cid_source", "auto")) == "excel":
+        return _plan_from_excel(s, plan_main, shifts, infos, n, a, b, rng, narr, allowed,
+                                total_min, total_max, warnings, log)
     counts = [n] + ([2] if n == 3 else [])
     last_err = None
     for cnt in counts:
@@ -508,6 +513,73 @@ def _narration(s, plan_main, shifts, infos):
     return cid_context.Narration(scenes, vocab) if scenes else None
 
 
+def excel_file(s) -> Path | None:
+    """File Excel phương án: ô đã chọn, không thì tự tìm *CID*.xlsx trong folder VIDEO."""
+    from . import cid_excel
+    p = getattr(s, "cid_excel_path", None)
+    if p and Path(p).is_file():
+        return Path(p)
+    return cid_excel.find_file(getattr(s, "input_dir", None))
+
+
+def _plan_from_excel(s, plan_main, shifts, infos, n, a, b, rng, narr, allowed,
+                     total_min, total_max, warnings, log) -> CidPlan:
+    """0.10.4: lấy N dòng ĐẦU TIÊN của file Excel phương án (cid_excel.py)."""
+    from . import cid_excel
+    path = excel_file(s)
+    if path is None:
+        raise CidError("Đã chọn chèn clip CID \"Theo file Excel phương án\" nhưng chưa chọn file "
+                       "và folder VIDEO không có file .xlsx nào có chữ CID trong tên.")
+    try:
+        rows = cid_excel.load(path)
+    except Exception as e:
+        raise CidError(f"Không đọc được file phương án CID {path.name}: {e}") from e
+    if not rows:
+        raise CidError(f"File {path.name} không có dòng nào có tên clip + số cảnh / file giọng "
+                       "đọc (cần cột \"Clip CID\" và cột \"File voice … (filename)\").")
+    log(f"[BUILD] Clip CID theo file phương án: {path.name} ({len(rows)} dòng, lấy {n} dòng đầu "
+        "đặt được)")
+    lens = {}
+    for i in infos:
+        cap = int(math.floor(i.duration - 0.05))
+        lens[i.path] = rng.randint(max(LEN_MIN, min(a, cap)), max(LEN_MIN, min(b, cap)))
+    scene_tl = {}
+    for p in plan_main:
+        m0 = float(p.start)
+        d = next((sh for x, y, sh in shifts if x - 1e-6 <= m0 + sh <= y + 1e-6), shifts[-1][2])
+        scene_tl[p.number] = m0 + d
+    lo, hi = bounds(total_min, total_max)
+    placed = cid_excel.place(rows, n, {i.path: i for i in infos}, lens, scene_tl, allowed,
+                             lo, hi, MIN_GAP, log)
+    if len(placed) < 2:
+        raise CidError(f"File phương án {path.name} chỉ đặt được {len(placed)} clip CID (cần ít "
+                       "nhất 2) — xem các dòng [WARN] trong nhật ký.")
+    if len(placed) < n:
+        warnings.append(f"File phương án chỉ đặt được {len(placed)}/{n} clip CID.")
+    info_of = {i.path: i for i in infos}
+    off = shifts[0][2]                 # độ lệch đoạn đầu = độ dài intro
+    clips = []
+    for r, f, st, ln in placed:
+        d = next(sh for x, y, sh in shifts if x - 1e-6 <= st and st + ln <= y + 1e-6)
+        info = info_of[f]
+        c = CidClip(f, clip_title(f), ln, st, main_start=st - d, content_start=st - (d - off),
+                    width=info.width, height=info.height)
+        score = f", mức khớp {r.score}" if r.score else ""
+        c.plan_note = (f"theo file Excel: cảnh {r.scene:04d} (sheet {r.sheet} dòng {r.row}"
+                       f"{score})" + (" — dự phòng" if r.backup else ""))
+        if narr is not None:
+            from . import cid_context
+            c.context = narr.text_in(st - 8, st + ln + 8)
+            c.sensitive = sorted(set(narr.sens_in(st - cid_context.SENSITIVE_PAD,
+                                                  st + ln + cid_context.SENSITIVE_PAD)))
+        elif r.note:
+            c.context = r.note
+        clips.append(c)
+    for w in warnings:
+        log(f"[WARN] {w}")
+    return CidPlan(clips, (total_min + total_max) / 2.0, total_min, total_max, warnings)
+
+
 def _place_in_context(infos, cnt, a, b, rng, narr, allowed, total_min, total_max):
     """Như choose()+layout() nhưng chọn cặp (clip, chỗ) khớp lời thoại nhất (quy tắc 4)."""
     from . import cid_context
@@ -536,8 +608,13 @@ def _place_in_context(infos, cnt, a, b, rng, narr, allowed, total_min, total_max
                                               for p in picks]
 
 
-def context_note(matched, sensitive) -> str:
+def context_note(matched, sensitive, plan_note: str = "") -> str:
     """Một dòng cho người dùng: clip có hợp ngữ cảnh không (quy tắc 4)."""
+    if plan_note:
+        note = plan_note
+        if sensitive:
+            note += f" · ⚠ gần lời nhạy cảm ({', '.join(sensitive[:3])}) trong ±30 s"
+        return note
     if matched is None:
         return "chưa xét ngữ cảnh (không có lời thoại)"
     note = (f"khớp lời thoại: {', '.join(matched)}" if matched else
@@ -554,8 +631,8 @@ def log_plan(plan: CidPlan, log: LogFn, prefix: str = "[BUILD]") -> None:
         "tắt tiếng, tràn màn hình, tắt phụ đề/chữ/logo trong lúc hiện")
     for c in plan.clips:
         log(f"{prefix}   • {c.title}: {fmt_time(c.start)} → {fmt_time(c.end)} ({c.length}s) — "
-            f"{context_note(c.matched, c.sensitive)}")
-        if c.matched is not None and (not c.matched or c.sensitive):
+            f"{context_note(c.matched, c.sensitive, c.plan_note)}")
+        if not c.plan_note and c.matched is not None and (not c.matched or c.sensitive):
             log(f"[WARN] Clip CID {c.code or c.title} ở {fmt_time(c.start)}: "
                 f"{context_note(c.matched, c.sensitive)}")
 
@@ -656,6 +733,8 @@ class Entry:
     matched: list[str] | None = None   # quy tắc 4 (xem CidClip)
     sensitive: list[str] = field(default_factory=list)
     context: str = ""
+    #: 0.10.4 — clip lấy theo file Excel phương án: "theo file Excel: cảnh 0157 (…)"
+    plan_note: str = ""
 
 
 @dataclass
@@ -700,7 +779,8 @@ class Report:
 def report_from_plan(plan: CidPlan, source: str, ma_tap: str, mp4: str = "",
                      fit: str = "fill") -> Report:
     ents = [Entry(c.title, c.start, c.end, str(c.path), width=c.width, height=c.height,
-                  matched=c.matched, sensitive=list(c.sensitive), context=c.context)
+                  matched=c.matched, sensitive=list(c.sensitive), context=c.context,
+                  plan_note=c.plan_note)
             for c in plan.clips]
     return Report(ents, plan.total, source, ma_tap, mp4=mp4, fit=fit,
                   created=time.strftime("%Y-%m-%d %H:%M"), warnings=list(plan.warnings))

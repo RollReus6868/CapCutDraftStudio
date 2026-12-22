@@ -565,3 +565,123 @@ def test_draft_puts_the_matching_clip_where_the_narration_mentions_it(tmp_path, 
         assert e.matched is not None
     assert any("CHƯA khớp" in m for m in logs if m.startswith("[WARN]")) or \
         all(e.matched for e in rep.entries)
+
+
+# --------------------------------------------------------------------------- #
+# 0.10.4 — chèn theo file Excel phương án đã phân loại sẵn
+# --------------------------------------------------------------------------- #
+PLAN_HEAD = ["#", "Clip CID", "Vì sao khớp với kịch bản", "File voice gắn clip (filename)",
+             "Nội dung file voice", "Vị trí trong video", "Mốc ước tính", "Câu liền trước",
+             "Câu liền sau", "Mức khớp (1–5)", "Cần sửa voice?", "Ghi chú dựng", "Dự phòng"]
+RANK_HEAD = ["Hạng", "Mã clip", "Tiêu đề clip", "File voice khớp nhất", "Nội dung file voice",
+             "Vị trí trong video", "Điểm (1–5)", "Nhận xét", "Kết luận"]
+
+
+def _plan_xlsx(path, plan_rows, rank_rows=()):
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Phương án"
+    ws.append(["Phương án chèn 3 clip CID vào kịch bản “Thử”"])
+    ws.append(["Sắp theo thứ tự xuất hiện trong video."])
+    ws.append(PLAN_HEAD)
+    for i, (clip, f, score) in enumerate(plan_rows, 1):
+        ws.append([i, clip, "vì khớp", f, "=INDEX(x)", "=INDEX(y)", "=INDEX(z)", None, None,
+                   score, "Không", "ghi chú", "dự phòng"])
+    ws.append(["Ghi chú"])
+    ws.append(["• Đổi số file ở cột D (ví dụ 0157) thì…"])
+    rk = wb.create_sheet("Chấm điểm CID")
+    rk.append(["Chấm điểm"])
+    rk.append(["mô tả"])
+    rk.append(RANK_HEAD)
+    for i, (code, title, f, verdict) in enumerate(rank_rows, 1):
+        rk.append([i, code, title, f, "=INDEX()", "=INDEX()", 3, "nx", verdict])
+    ck = wb.create_sheet("Kiểm tra")
+    ck.append(["Clip CID", "File voice (filename)", "% bắt đầu", "Kết luận"])
+    ck.append(["Khoảng cách nhỏ nhất", 124, None, "ĐẠT"])
+    vg = wb.create_sheet("Voice gốc")
+    vg.append(["filename", "text", "Số từ", "Clip CID gắn vào file này"])
+    vg.append(["0001", "Hello", 1, "CS00960 (394) – Exploring"])
+    wb.save(path)
+    return path
+
+
+def test_excel_plan_is_read_in_order_with_backups(tmp_path):
+    from capcut_draft_studio import cid_excel
+    x = _plan_xlsx(tmp_path / "Phuong_an_chen_CID_Thu.xlsx",
+                   [("CS03147 (4) – Butler Wash 1,000 year old ruins", "0157", 4.5),
+                    ("CS02269A (789) – Person finds comfort in a pink Bible", "0283", 4),
+                    ("CS02879 (7) – Abandoned Methodist church built in the 1880s", "0407", 4)],
+                   [("CS00960 (394)", "Exploring the majestic Cologne Cathedral", "0407",
+                     "Dự phòng 1"),
+                    ("CS01162 (577)", "Priests bless people with holy water", "0447",
+                     "Không dùng")])
+    assert cid_excel.find_file(tmp_path) == x
+    rows = cid_excel.load(x)
+    assert [(r.scene, r.backup) for r in rows] == [(157, False), (283, False), (407, False),
+                                                  (407, True)]
+    assert rows[0].score == "4.5" and rows[3].clip.startswith("CS00960 (394) - Exploring")
+    files = [Path(f"/p/{n}.mp4") for n in (
+        "CS03147 (4) - Butler Wash 1,000 year old ruins",
+        "CS01162 (1212) - Children and adults await communion",
+        "CS01162 (577) - Priests bless people with holy water at outdoor ceremony",
+        "CS02450_32 - Gothic and Venus candles in unique setting",
+        "CS02269A (789) - Person finds comfort in a pink Bible")]
+    m = cid_excel.match_clip
+    assert m(rows[0].clip, files) == files[0]                       # gạch ngang – ≠ -
+    assert m("CS01162 (577) – Priests bless", files) == files[2]   # trùng mã, khác số
+    assert m("CS01162", files) is None                              # mơ hồ
+    assert m("CS02450_32 - Gothic and Venus candles", files) == files[3]
+    assert m("CS02269A (789)", files) == files[4]
+    assert m("CS99999 (1) - Không có", files) is None
+
+
+def test_draft_follows_the_excel_plan_first_rows(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 40, 6.0)
+    for n in ("CS02052 (3329) - Shrine with Jesus cross", "CS04703 (105) - POV hidden church"):
+        _clip(pool / f"{n}.mp4", "testsrc2", 12)
+    _plan_xlsx(tmp_path / "Phuong_an_chen_CID_Thu.xlsx",
+               [("CS00960 (394) – Exploring the majestic Cologne Cathedral", "0003", 4),  # 15% đầu
+                ("CS00536 (333) – People walk past the White House", "0012", 4),
+                ("CS02052 (3329) – Shrine with Jesus cross", "0021", 4),
+                ("CS04703 (105) – POV hidden church", "0030", 3.5),
+                ("CS00862 (1107) – Panoramic view of misty mountains", "0033", 3)])
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import scan_assets, validate
+    logs: list[str] = []
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False, gap_mode="fixed",
+                 enable_claim=False, enable_cid_clips=True, cid_pool_dir=pool,
+                 cid_source="excel", cid_clip_min=8, cid_clip_max=8)
+    assets = scan_assets(s, logs.append)
+    plan = validate(s, assets, logs.append)
+    build(s, assets, plan, logs.append)
+    rep = cid_clips.load_report(tmp_path / "_capcut_draft_studio" / "cid-khai-bao.json")
+    start = {p.number: p.start for p in plan}
+    # dòng 1 (cảnh 3) nằm trong 15% đầu → bỏ, lấy 3 dòng kế tiếp theo đúng thứ tự
+    assert [e.title.split(" ")[0] for e in rep.entries] == ["CS00536", "CS02052", "CS04703"]
+    for e, sc in zip(rep.entries, (12, 21, 30)):
+        assert e.start == int(-(-start[sc] // 1))          # giây chẵn đầu tiên của cảnh
+        assert e.end - e.start == 8
+        assert e.plan_note.startswith(f"theo file Excel: cảnh {sc:04d}")
+    assert any("CS00960" in m and "15% đầu" in m for m in logs if m.startswith("[WARN]"))
+    assert any("Clip CID theo file phương án: Phuong_an_chen_CID_Thu.xlsx" in m for m in logs)
+    # bảng khai báo vẫn như cũ: 6 cột A–F, tên clip đúng tên file
+    assert rep.rows()[0][1] == "CS00536 (333) - People walk past the White House"
+    assert rep.rows()[0][2] == cid_clips.fmt_time(rep.entries[0].start)
+
+
+def test_excel_mode_without_a_file_explains_itself(tmp_path, monkeypatch):
+    _real_pycapcut(monkeypatch)
+    pool = _project(tmp_path, 30, 6.0)
+    from capcut_draft_studio.capcut_engine import build
+    from capcut_draft_studio.media import BuildError, scan_assets, validate
+    s = Settings(input_dir=tmp_path, channel_dir=tmp_path / "CH", draft_name="ep",
+                 capcut_drafts=tmp_path / "drafts", register_root_meta=False,
+                 enable_claim=False, enable_cid_clips=True, cid_pool_dir=pool,
+                 cid_source="excel")
+    assets = scan_assets(s, lambda m: None)
+    plan = validate(s, assets, lambda m: None)
+    with pytest.raises(BuildError, match="file Excel phương án"):
+        build(s, assets, plan, lambda m: None)
